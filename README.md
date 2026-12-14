@@ -2,7 +2,9 @@
 
 A calendar drawn as a solar system. Earth's place on its orbit around the Sun is the date: the ring is split into months and days, and the Moon orbits Earth at its real phase.
 
-Open `index.html` in a browser, or run `node serve.js` and go to http://localhost:8080.
+The scene is 3D, rendered with three.js loaded from a CDN. Drag empty space to rotate the view and scroll to zoom. Drag along the orbit, or drag Earth, to change the date. **Top down**, **Tilted** and **Follow Earth** switch between views. Earth keeps its 23.4° axial tilt and is lit by the Sun, so the seasons and the Moon's phases show up in the lighting.
+
+Open `index.html` in a browser (it needs an internet connection the first time, to load three.js), or run `node serve.js` and go to http://localhost:8080.
 
 ## Connecting Google Calendar
 

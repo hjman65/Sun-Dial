@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sun-Dial — a solar system calendar</title>
-<meta name="claude:search" content="An interactive calendar drawn as a solar system: Earth orbits the Sun on a ring divided into months and days, and its position marks the chosen date. Click or drag around the orbit, step by day or month, or play the orbit; a side panel shows the date, season, distance to the Sun, orbital speed, moon phase, a month grid and personal notes, and events from Google Calendar can be shown by signing in or importing an .ics export. Dark starfield styling, like an orrery or orbital calendar.">
+<meta name="claude:search" content="An interactive calendar drawn as a solar system: Earth orbits the Sun on a ring divided into months and days, and its position marks the chosen date. Drag along the orbit, step by day or month, or play the orbit; the 3D scene can be rotated and zoomed or set to follow Earth; a side panel shows the date, season, distance to the Sun, orbital speed, moon phase, a month grid and personal notes, and events from Google Calendar can be shown by signing in or importing an .ics export. Dark starfield styling, like an orrery or orbital calendar.">
 <style>
   :root {
     color-scheme: dark;
@@ -30,7 +30,6 @@
   }
   .app { display: grid; grid-template-columns: 1fr 380px; height: 100vh; }
   .stage { position: relative; overflow: hidden; min-height: 0; }
-  #sky { width: 100%; height: 100%; display: block; overflow: visible; cursor: crosshair; user-select: none; touch-action: none; }
 
   /* ---- side panel ---- */
   .panel {
@@ -144,20 +143,26 @@
   .hint { color: var(--muted); font-size: 11.5px; margin-top: 22px; border-top: 1px solid var(--line); padding-top: 12px; }
   kbd { background: rgba(255,255,255,0.08); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
 
-  /* svg bits */
-  .month-label { fill: #c9d0e3; font-size: 15px; font-weight: 600; letter-spacing: .12em; text-anchor: middle; dominant-baseline: middle; }
-  .season-label { fill: rgba(255,255,255,0.35); font-size: 11px; letter-spacing: .18em; text-anchor: middle; dominant-baseline: middle; }
-  .astro-label { fill: rgba(255,255,255,0.55); font-size: 10px; text-anchor: middle; dominant-baseline: middle; }
-  .earth-label { fill: #fff; font-size: 13px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: rgba(0,0,0,.7); stroke-width: 4px; }
-  .tip-label { fill: #fff; font-size: 12px; text-anchor: middle; paint-order: stroke; stroke: rgba(0,0,0,.8); stroke-width: 4px; }
-  .sun-year { fill: #4a2500; font-size: 22px; font-weight: 800; text-anchor: middle; dominant-baseline: middle; letter-spacing: .06em; pointer-events: none; }
-  #sunGroup { cursor: pointer; }
-  .corona { animation: breathe 5s ease-in-out infinite; transform-origin: 0 0; }
-  @keyframes breathe { 0%,100% { transform: scale(1); opacity: .55; } 50% { transform: scale(1.08); opacity: .8; } }
-  .today-pulse { animation: pulse 2.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
-  @keyframes pulse { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.4); opacity: 0; } }
+  /* 3D stage */
+  [hidden] { display: none !important; }
+  .stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  .stage.pick canvas { cursor: pointer; }
+  .stage.dragging canvas { cursor: grabbing; }
+  .overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .lbl {
+    position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform;
+    font-size: 13px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px #000, 0 0 10px #000;
+  }
+  #earthLabel { background: rgba(46,134,222,0.85); padding: 2px 9px; border-radius: 999px; text-shadow: none; font-size: 12.5px; }
+  .tip {
+    font-weight: 500; font-size: 12px; text-shadow: none; white-space: pre-line; max-width: 260px;
+    background: rgba(8, 12, 24, 0.88); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px;
+  }
+  .views { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .views button { background: rgba(10, 14, 26, 0.7); backdrop-filter: blur(6px); }
+  .views button.on { background: rgba(255,194,75,0.16); border-color: rgba(255,194,75,0.4); color: #ffe2a3; }
+  .nogl { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 24px; }
 
-  @media (prefers-reduced-motion: reduce) { .corona, .today-pulse { animation: none; } }
   @media (max-width: 900px) {
     body { overflow: auto; }
     .app { grid-template-columns: 1fr; height: auto; }
@@ -168,75 +173,21 @@
 </head>
 <body>
 <div class="app">
-  <main class="stage">
-    <svg id="sky" viewBox="-500 -500 1000 1000" aria-label="Orbit calendar">
-      <defs>
-        <radialGradient id="sunGrad">
-          <stop offset="0%" stop-color="#fff6d6"/>
-          <stop offset="45%" stop-color="#ffd25e"/>
-          <stop offset="85%" stop-color="#ff9a1f"/>
-          <stop offset="100%" stop-color="#ff7a00"/>
-        </radialGradient>
-        <radialGradient id="coronaGrad">
-          <stop offset="0%" stop-color="rgba(255,190,70,0.55)"/>
-          <stop offset="60%" stop-color="rgba(255,140,30,0.12)"/>
-          <stop offset="100%" stop-color="rgba(255,120,0,0)"/>
-        </radialGradient>
-        <radialGradient id="earthGrad" cx="35%" cy="35%">
-          <stop offset="0%" stop-color="#9fd4ff"/>
-          <stop offset="50%" stop-color="#2e86de"/>
-          <stop offset="100%" stop-color="#123c7a"/>
-        </radialGradient>
-        <radialGradient id="earthGlow">
-          <stop offset="0%" stop-color="rgba(74,163,255,0.45)"/>
-          <stop offset="100%" stop-color="rgba(74,163,255,0)"/>
-        </radialGradient>
-        <linearGradient id="beamGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="rgba(255,200,90,0.35)"/>
-          <stop offset="100%" stop-color="rgba(255,200,90,0)"/>
-        </linearGradient>
-      </defs>
-
-      <g id="stars"></g>
-      <g id="seasons"></g>
-      <g id="ring"></g>
-      <g id="ticks"></g>
-      <g id="labels"></g>
-      <g id="astro"></g>
-      <g id="eventDots"></g>
-
-      <line id="beam" x1="0" y1="0" x2="0" y2="0" stroke="url(#beamGrad)" stroke-width="2"/>
-
-      <g id="sunGroup">
-        <circle class="corona" r="120" fill="url(#coronaGrad)"/>
-        <circle r="62" fill="url(#sunGrad)"/>
-        <text class="sun-year" id="sunYear" y="1">2026</text>
-      </g>
-
-      <g id="todayMark">
-        <circle class="today-pulse" r="10" fill="none" stroke="var(--earth)" stroke-width="2"/>
-        <circle r="4" fill="var(--earth)"/>
-      </g>
-
-      <g id="ghost" style="display:none">
-        <circle r="9" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.6)" stroke-dasharray="3 3"/>
-        <text class="tip-label" id="ghostText" y="-16"></text>
-      </g>
-
-      <g id="earthSys">
-        <circle r="46" fill="none" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2 4"/>
-        <circle r="30" fill="url(#earthGlow)"/>
-        <g id="earthBody">
-          <circle r="15" fill="url(#earthGrad)"/>
-          <path d="M0,-15 A15,15 0 0 1 0,15 Z" fill="rgba(0,0,20,0.62)"/>
-        </g>
-        <g id="moon">
-          <circle r="5.5" fill="#d9dce3"/>
-          <path id="moonShade" d="M0,-5.5 A5.5,5.5 0 0 1 0,5.5 Z" fill="rgba(0,0,15,0.72)"/>
-        </g>
-        <text class="earth-label" id="earthLabel" y="-56"></text>
-      </g>
-    </svg>
+  <main class="stage" id="stage" aria-label="3D orbit calendar">
+    <div class="overlay">
+      <div class="lbl" id="earthLabel"></div>
+      <div class="lbl tip" id="ghostTip" hidden></div>
+    </div>
+    <div class="views">
+      <button id="viewTilt" class="on" title="Angled view of the orbit">Tilted</button>
+      <button id="viewTop" title="Look straight down on the orbit">Top down</button>
+      <button id="viewFollow" title="Ride along with Earth and the Moon">Follow Earth</button>
+      <button class="icon" id="zoomIn" title="Zoom in">+</button>
+      <button class="icon" id="zoomOut" title="Zoom out">−</button>
+    </div>
+    <div class="nogl" id="nogl" hidden>
+      <div>The 3D view needs WebGL and the three.js library, which couldn't load here.<br>The calendar panel still works.</div>
+    </div>
   </main>
 
   <aside class="panel">
@@ -353,17 +304,18 @@
     <ul class="astro-list" id="astroList"></ul>
 
     <div class="hint">
-      Click or drag anywhere around the orbit to move Earth. Click the Sun to return to today.<br>
+      Click or drag along the orbit (or drag Earth) to change the date. Drag empty space to rotate the view, scroll to zoom. Click the Sun to return to today.<br>
       <kbd>←</kbd> <kbd>→</kbd> day · <kbd>↑</kbd> <kbd>↓</kbd> month · <kbd>T</kbd> today · <kbd>Space</kbd> play
     </div>
   </aside>
 </div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
 <script>
 (() => {
   // ---------- constants & helpers ----------
   const NS = 'http://www.w3.org/2000/svg';
-  const R = 330;                 // orbit radius (svg units)
+  const R = 330;                 // orbit radius (scene units)
   const RING_IN = R - 14, RING_OUT = R + 14;
   const AU_KM = 149597870.7;
   const ECC = 0.0167;
@@ -468,31 +420,263 @@
   try { notes = JSON.parse(localStorage.getItem('sundial-notes') || '{}'); } catch { notes = {}; }
   const saveNotes = () => localStorage.setItem('sundial-notes', JSON.stringify(notes));
 
-  const svg = $('sky');
+  // ---------- 3D scene (three.js) ----------
+  // Layout matches the old flat view: the orbit lies in the x-z plane, Jan 1 at the far side (-z),
+  // Earth travelling counter-clockwise when seen from above (+y, the north side).
+  const T = window.THREE;
+  const stage = $('stage');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const SEASON_HEX = { Winter: '#6aa8ff', Spring: '#6fdc9a', Summer: '#ffcb5c', Autumn: '#ff8a5c' };
+  const MOON_ORBIT = 46;
 
-  // ---------- stars (seeded so they don't jump) ----------
-  (function stars() {
-    let s = 42;
-    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    const g = $('stars');
-    for (let i = 0; i < 420; i++) {
-      el('circle', {
-        cx: (rnd() * 2 - 1) * 1100, cy: (rnd() * 2 - 1) * 700,
-        r: (rnd() ** 3 * 1.6 + 0.3).toFixed(2),
-        fill: `rgba(255,255,255,${(0.15 + rnd() * 0.6).toFixed(2)})`
-      }, g);
+  let renderer = null;
+  try {
+    if (T) {
+      renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputEncoding = T.sRGBEncoding;
+      stage.prepend(renderer.domElement);
     }
-  })();
+  } catch { renderer = null; }
+  const gl = !!renderer;
+  if (!gl) $('nogl').hidden = false;
 
-  // ---------- static year rendering ----------
+  const xz = (r, a, y = 0) => new T.Vector3(r * Math.cos(a), y, r * Math.sin(a));
+  const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+  function tex(c) {
+    const t = new T.CanvasTexture(c);
+    t.encoding = T.sRGBEncoding;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+
+  // Smooth fractal noise that wraps around in longitude, for planet surfaces.
+  function fbmMaker(seed) {
+    const rnd = seeded(seed), P = 256, g = new Float32Array(P * P);
+    for (let i = 0; i < g.length; i++) g[i] = rnd();
+    const n = (x, y, px) => {
+      const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const at = (i, j) => g[(((j % P) + P) % P) * P + (((i % px) + px) % px)];
+      const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+      return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+    };
+    return (u, v, base, oct) => {
+      let s = 0, amp = 0.5, norm = 0;
+      for (let o = 0; o < oct; o++) { const f = base << o; s += amp * n(u * f, v * f / 2, f); norm += amp; amp *= 0.5; }
+      return s / norm;
+    };
+  }
+  function paint(W, H, fn) {
+    const c = canvas(W, H), ctx = c.getContext('2d'), img = ctx.createImageData(W, H), d = img.data;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const [r, g, b, a = 255] = fn(x / W, y / H);
+      const i = (y * W + x) * 4;
+      d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a;
+    }
+    ctx.putImageData(img, 0, 0);
+    return c;
+  }
+  function earthTexture() {
+    const fbm = fbmMaker(7);
+    return tex(paint(1024, 512, (u, v) => {
+      const lat = Math.abs(v - 0.5) * 2, h = fbm(u, v, 3, 5);
+      if (h > 0.53) {
+        if (lat > 0.8) return [236, 240, 245];
+        const t = Math.min(1, (h - 0.53) * 6), dry = Math.max(0, 1 - Math.abs(lat - 0.3) * 5);
+        return [58 + 100 * dry + 40 * t, 108 + 45 * dry - 20 * t, 48 + 35 * dry];
+      }
+      if (lat > 0.9) return [225, 232, 240];
+      const t = h / 0.53;
+      return [8 + 28 * t, 42 + 70 * t, 96 + 95 * t];
+    }));
+  }
+  function cloudTexture() {
+    const fbm = fbmMaker(19);
+    return tex(paint(512, 256, (u, v) => {
+      const a = Math.max(0, Math.min(1, (fbm(u, v, 4, 5) - 0.54) * 3.5));
+      return [255, 255, 255, a * 150];
+    }));
+  }
+  function sunTexture() {
+    const fbm = fbmMaker(3);
+    return tex(paint(512, 256, (u, v) => {
+      const n = fbm(u, v, 10, 4);
+      return [255, 140 + 100 * n, 30 + 80 * n * n];
+    }));
+  }
+  function moonTexture() {
+    const fbm = fbmMaker(11), rnd = seeded(5);
+    const c = paint(256, 128, (u, v) => { const g = 120 + 110 * (fbm(u, v, 4, 5) - 0.35); return [g, g, g * 1.02]; });
+    const ctx = c.getContext('2d');
+    for (let i = 0; i < 45; i++) {
+      const x = rnd() * 256, y = 14 + rnd() * 100, r = 1.5 + rnd() ** 2 * 9;
+      ctx.fillStyle = 'rgba(40,40,45,0.35)'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(235,235,240,0.3)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x + 0.6, y + 0.6, r, 0, 7); ctx.stroke();
+    }
+    return tex(c);
+  }
+  function glowTexture() {
+    const c = canvas(256, 256), ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(255,255,255,0.45)');
+    g.addColorStop(0.6, 'rgba(255,255,255,0.08)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
+    return tex(c);
+  }
+
+  // Text drawn on a canvas: sprites always face the camera, flat text lies on the orbital plane.
+  function textCanvas(txt, color, weight = 600) {
+    const fs = 64, font = `${weight} ${fs}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const m = canvas(1, 1).getContext('2d');
+    m.font = font;
+    const c = canvas(Math.ceil(m.measureText(txt).width + fs * 0.6), Math.ceil(fs * 1.4));
+    const ctx = c.getContext('2d');
+    ctx.font = font; ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 10;
+    ctx.fillText(txt, c.width / 2, c.height / 2);
+    return c;
+  }
+  function textSprite(txt, h, color) {
+    const c = textCanvas(txt, color);
+    const s = new T.Sprite(new T.SpriteMaterial({ map: tex(c), transparent: true, depthWrite: false }));
+    yearLabels.push(s.material);
+    s.scale.set(h * c.width / c.height, h, 1);
+    return s;
+  }
+  function flatText(txt, h, color) {
+    const c = textCanvas(txt, color);
+    const m = new T.Mesh(new T.PlaneGeometry(h * c.width / c.height, h),
+      new T.MeshBasicMaterial({ map: tex(c), transparent: true, depthWrite: false, side: T.DoubleSide }));
+    yearLabels.push(m.material);
+    m.rotation.x = -Math.PI / 2;
+    return m;
+  }
+  // A flat annular sector in the orbital plane, from angle a0 to a1.
+  function flatSector(r1, r2, a0, a1, y = 0) {
+    const segs = Math.max(2, Math.ceil(Math.abs(a0 - a1) / 0.03)), pos = [], idx = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = a0 + (a1 - a0) * i / segs, c = Math.cos(a), s = Math.sin(a);
+      pos.push(r1 * c, y, r1 * s, r2 * c, y, r2 * s);
+    }
+    for (let i = 0; i < segs; i++) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    return g;
+  }
+  const basic = (color, opacity) => new T.MeshBasicMaterial({ color, transparent: true, opacity, side: T.DoubleSide, depthWrite: false });
+  const lines = (pts, color, opacity) => new T.LineSegments(
+    new T.BufferGeometry().setFromPoints(pts),
+    new T.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+
+  const yearLabels = [];   // text materials that fade out in Follow Earth view
+  let scene, camera, sunMesh, sunGlow, sunHalo, earth, earthSpin, clouds, moon, beam, today3, todayPulse, ghost3, yearGroup, dotsGroup;
+  if (gl) {
+    scene = new T.Scene();
+    camera = new T.PerspectiveCamera(38, 1, 1, 30000);
+    scene.add(new T.AmbientLight(0x3a4466, 0.5));
+    scene.add(new T.PointLight(0xfff4e0, 1.35, 0, 0));
+
+    // stars: two layers, faint and bright
+    const rnd = seeded(42);
+    for (const [count, size, op] of [[2400, 1.3, 0.75], [260, 2.4, 0.95]]) {
+      const pos = new Float32Array(count * 3), col = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = 5000 + rnd() * 4000, s = Math.sqrt(1 - u * u);
+        pos.set([r * s * Math.cos(th), r * u, r * s * Math.sin(th)], i * 3);
+        const b = 0.45 + rnd() * 0.55, w = rnd();
+        col.set([b * (0.85 + 0.15 * w), b * 0.92, b * (1 - 0.15 * w)], i * 3);
+      }
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.BufferAttribute(pos, 3));
+      g.setAttribute('color', new T.BufferAttribute(col, 3));
+      scene.add(new T.Points(g, new T.PointsMaterial({ size, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: op, depthWrite: false })));
+    }
+
+    // the Sun
+    sunMesh = new T.Mesh(new T.SphereGeometry(56, 64, 32), new T.MeshBasicMaterial({ map: sunTexture() }));
+    scene.add(sunMesh);
+    const glow = glowTexture();
+    sunGlow = new T.Sprite(new T.SpriteMaterial({ map: glow, color: 0xffb54d, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false }));
+    sunGlow.scale.set(300, 300, 1);
+    sunHalo = new T.Sprite(new T.SpriteMaterial({ map: glow, color: 0xff8a2a, transparent: true, opacity: 0.35, blending: T.AdditiveBlending, depthWrite: false }));
+    sunHalo.scale.set(820, 820, 1);
+    scene.add(sunGlow, sunHalo);
+
+    // Earth, with its axis tilted 23.44° so the north pole leans toward the Sun at the June solstice
+    earth = new T.Group();
+    scene.add(earth);
+    const tilt = new T.Group();
+    const ja = angleFor(171, 365), tl = 23.44 * Math.PI / 180;
+    const axis = new T.Vector3(-Math.cos(ja) * Math.sin(tl), Math.cos(tl), -Math.sin(ja) * Math.sin(tl)).normalize();
+    tilt.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), axis);
+    earth.add(tilt);
+    earthSpin = new T.Mesh(new T.SphereGeometry(15, 64, 32), new T.MeshPhongMaterial({ map: earthTexture(), shininess: 14, specular: 0x101820 }));
+    clouds = new T.Mesh(new T.SphereGeometry(15.35, 64, 32), new T.MeshLambertMaterial({ map: cloudTexture(), transparent: true, depthWrite: false }));
+    const atmo = new T.Mesh(new T.SphereGeometry(16.3, 48, 24), new T.MeshBasicMaterial({ color: 0x4aa3ff, transparent: true, opacity: 0.1, side: T.BackSide, blending: T.AdditiveBlending, depthWrite: false }));
+    tilt.add(earthSpin, clouds, atmo, lines([new T.Vector3(0, -25, 0), new T.Vector3(0, 25, 0)], 0x9fd4ff, 0.55));
+
+    // the Moon and its orbit around Earth
+    const mo = [];
+    for (let i = 0; i < 128; i++) mo.push(xz(MOON_ORBIT, i / 128 * Math.PI * 2), xz(MOON_ORBIT, (i + 0.5) / 128 * Math.PI * 2));
+    earth.add(lines(mo, 0xffffff, 0.2));
+    moon = new T.Mesh(new T.SphereGeometry(5, 32, 16), new T.MeshLambertMaterial({ map: moonTexture() }));
+    earth.add(moon);
+
+    // a faint sunbeam from the Sun to Earth
+    const bg = new T.BufferGeometry();
+    bg.setAttribute('position', new T.BufferAttribute(new Float32Array(6), 3));
+    bg.setAttribute('color', new T.BufferAttribute(new Float32Array([0.55, 0.42, 0.18, 0, 0, 0]), 3));
+    beam = new T.Line(bg, new T.LineBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false }));
+    scene.add(beam);
+
+    // today marker (pulsing ring) and hover marker
+    today3 = new T.Group();
+    todayPulse = new T.Mesh(flatSector(8, 10, 0, Math.PI * 2), basic('#4aa3ff', 0.9));
+    today3.add(todayPulse, new T.Mesh(new T.SphereGeometry(3.5, 16, 8), new T.MeshBasicMaterial({ color: 0x4aa3ff })));
+    scene.add(today3);
+    ghost3 = new T.Mesh(flatSector(8, 10, 0, Math.PI * 2, 1), basic('#ffffff', 0.55));
+    ghost3.visible = false;
+    scene.add(ghost3);
+  }
+
+  function disposeGroup(g) {
+    if (!g) return;
+    scene.remove(g);
+    g.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+    });
+  }
+
+  // ---------- per-year rendering ----------
   function buildYear() {
     const N = yearLen(year);
-    ['seasons', 'ring', 'ticks', 'labels', 'astro'].forEach(id => $(id).innerHTML = '');
-    $('sunYear').textContent = year;
     $('yearLabel').textContent = year;
-
-    // season wedges (faint background) + labels
     const ad = astroDates(year);
+    const list = $('astroList');
+    list.innerHTML = '';
+    for (const ev of ad) {
+      const li = document.createElement('li');
+      li.innerHTML = `<b>${ev.name}</b> — ${ev.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${ev.desc}`;
+      list.appendChild(li);
+    }
+    if (gl) build3DYear(N, ad);
+    buildEventDots();
+    if (G.token && !G.byYear[year]) gLoadYear(year);
+  }
+
+  function build3DYear(N, ad) {
+    disposeGroup(yearGroup);
+    yearLabels.length = 0;
+    yearGroup = new T.Group();
+    scene.add(yearGroup);
+
+    // season wedges inside the orbit
     const bounds = [
       [0, doyOf(ad[1].date), 'Winter'],
       [doyOf(ad[1].date), doyOf(ad[2].date), 'Spring'],
@@ -501,109 +685,92 @@
       [doyOf(ad[5].date), N, 'Winter'],
     ];
     for (const [a, b, name] of bounds) {
-      el('path', { d: sector(80, RING_IN - 2, edgeAngle(a, N), edgeAngle(b, N)), fill: SEASON_COLORS[name], opacity: 0.045 }, $('seasons'));
+      yearGroup.add(new T.Mesh(flatSector(80, RING_IN - 2, edgeAngle(a, N), edgeAngle(b, N), -0.5), basic(SEASON_HEX[name], 0.06)));
       if (b - a > 40) {
-        const [x, y] = polar(RING_IN - 60, angleFor((a + b) / 2, N));
-        const t = el('text', { x, y, class: 'season-label' }, $('seasons'));
-        t.textContent = name.toUpperCase();
+        const t = flatText(name.toUpperCase(), 18, 'rgba(255,255,255,0.45)');
+        t.position.copy(xz(RING_IN - 62, angleFor((a + b) / 2, N), 0.2));
+        yearGroup.add(t);
       }
     }
 
-    // month ring segments
+    // month band and labels
     for (let m = 0; m < 12; m++) {
       const a = doyOf(new Date(year, m, 1));
       const b = m === 11 ? N : doyOf(new Date(year, m + 1, 1));
       const season = seasonOf(new Date(year, m, 15)).n;
-      el('path', {
-        d: sector(RING_IN, RING_OUT, edgeAngle(a, N) - 0.003, edgeAngle(b, N) + 0.003),
-        fill: SEASON_COLORS[season], opacity: m % 2 ? 0.22 : 0.32
-      }, $('ring'));
-      const mid = angleFor((a + b - 1) / 2, N);
-      const [lx, ly] = polar(R + 62, mid);
-      const lbl = el('text', { x: lx, y: ly, class: 'month-label' }, $('labels'));
-      lbl.textContent = MONTHS[m].slice(0, 3).toUpperCase();
+      yearGroup.add(new T.Mesh(flatSector(RING_IN, RING_OUT, edgeAngle(a, N) - 0.003, edgeAngle(b, N) + 0.003), basic(SEASON_HEX[season], m % 2 ? 0.32 : 0.48)));
+      const s = textSprite(MONTHS[m].slice(0, 3).toUpperCase(), 30, '#d4daea');
+      s.position.copy(xz(R + 64, angleFor((a + b - 1) / 2, N), 8));
+      yearGroup.add(s);
     }
 
-    // day ticks
-    let ticks = '';
+    // day ticks: Mondays a little longer, the 1st of each month longest
+    const minor = [], major = [];
     for (let i = 0; i < N; i++) {
-      const d = dateOf(year, i);
-      const first = d.getDate() === 1;
-      const len = first ? 22 : (d.getDay() === 1 ? 9 : 5);
-      const a = edgeAngle(i, N);
-      const [x1, y1] = polar(RING_OUT + 2, a), [x2, y2] = polar(RING_OUT + 2 + len, a);
-      ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(255,255,255,${first ? 0.55 : 0.2})" stroke-width="${first ? 1.5 : 1}"/>`;
+      const d = dateOf(year, i), first = d.getDate() === 1, a = edgeAngle(i, N);
+      const len = first ? 22 : d.getDay() === 1 ? 9 : 5;
+      (first ? major : minor).push(xz(RING_OUT + 2, a, 0.2), xz(RING_OUT + 2 + len, a, 0.2));
     }
-    $('ticks').innerHTML = ticks;
-    el('circle', { r: R, fill: 'none', stroke: 'rgba(255,255,255,0.25)', 'stroke-width': 1 }, $('ring'));
+    yearGroup.add(lines(minor, 0xffffff, 0.25), lines(major, 0xffffff, 0.7));
 
-    // astro landmarks
-    const list = $('astroList');
-    list.innerHTML = '';
+    // the orbit itself
+    const orbit = [];
+    for (let i = 0; i < 360; i++) orbit.push(xz(R, i / 360 * Math.PI * 2, 0.3), xz(R, (i + 1) / 360 * Math.PI * 2, 0.3));
+    yearGroup.add(lines(orbit, 0xffffff, 0.35));
+
+    // perihelion, aphelion, equinoxes, solstices
+    const marks = [];
     for (const ev of ad) {
-      const i = doyOf(ev.date), a = angleFor(i, N);
-      const [x1, y1] = polar(RING_IN - 2, a), [x2, y2] = polar(RING_IN - 26, a);
-      el('line', { x1, y1, x2, y2, stroke: 'rgba(255,255,255,0.4)', 'stroke-dasharray': '2 2' }, $('astro'));
-      const [tx, ty] = polar(RING_IN - 36, a);
-      const t = el('text', { x: tx, y: ty, class: 'astro-label' }, $('astro'));
-      t.textContent = ev.short;
-      const li = document.createElement('li');
-      li.innerHTML = `<b>${ev.name}</b> — ${ev.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${ev.desc}`;
-      list.appendChild(li);
+      const a = angleFor(doyOf(ev.date), N);
+      marks.push(xz(RING_IN - 2, a, 0.4), xz(RING_IN - 26, a, 0.4));
+      const s = textSprite(ev.short, 17, 'rgba(255,255,255,0.75)');
+      s.position.copy(xz(RING_IN - 40, a, 5));
+      yearGroup.add(s);
     }
-    buildEventDots();
-    if (G.token && !G.byYear[year]) gLoadYear(year);
+    yearGroup.add(lines(marks, 0xffffff, 0.5));
+
+    // the year, floating above the Sun
+    const ys = textSprite(String(year), 42, '#ffd27a');
+    ys.position.set(0, 96, 0);
+    yearGroup.add(ys);
+    placeToday();
   }
 
+  function placeToday() {
+    if (!gl) return;
+    today3.visible = today.getFullYear() === year;
+    if (today3.visible) today3.position.copy(xz(R, angleFor(doyOf(today), yearLen(year)), 0.6));
+  }
+
+  const dotGeo = gl ? new T.SphereGeometry(1, 12, 8) : null;
+  const dotMats = {};
+  const dotMat = c => dotMats[c] ||= new T.MeshBasicMaterial({ color: c });
+
   function buildEventDots() {
-    const g = $('eventDots'), N = yearLen(year);
-    g.innerHTML = '';
+    if (!gl) return;
+    if (dotsGroup) scene.remove(dotsGroup); // geometry and materials are shared, so nothing to dispose
+    dotsGroup = new T.Group();
+    scene.add(dotsGroup);
+    const N = yearLen(year);
     const idx = k => { const [y, m, d] = k.split('-').map(Number); return doyOf(new Date(y, m - 1, d)); };
-    // calendar events: a dot per busy day, just inside the orbit line, sized by how busy the day is
+    // calendar events: one dot per busy day just inside the orbit line, bigger on busier days
     const extKeys = new Set([...Object.keys(G.byYear[year] || {}), ...Object.keys(expandIcs(year))]);
     for (const k of extKeys) {
       const list = extFor(k);
       if (!list.length) continue;
-      const [x, yy] = polar(R - 7, angleFor(idx(k), N));
-      const c = el('circle', { cx: x, cy: yy, r: Math.min(2.2 + list.length * 0.6, 4.5), fill: list[0].color, stroke: '#03101c', 'stroke-width': 1 }, g);
-      el('title', {}, c).textContent = `${k}: ${list.map(e => e.title).join(' · ')}`;
+      const m = new T.Mesh(dotGeo, dotMat(list[0].color));
+      m.scale.setScalar(Math.min(2.2 + list.length * 0.6, 4.5));
+      m.position.copy(xz(R - 7, angleFor(idx(k), N), 2));
+      dotsGroup.add(m);
     }
+    // personal notes: pink dots just outside the orbit line
     for (const k in notes) {
       if (!notes[k].length || !k.startsWith(year + '-')) continue;
-      const [x, yy] = polar(R + 7, angleFor(idx(k), N));
-      const c = el('circle', { cx: x, cy: yy, r: 4.5, fill: '#ff7ad9', stroke: '#2a0a22', 'stroke-width': 1.5 }, g);
-      const t = el('title', {}, c);
-      t.textContent = `${k}: ${notes[k].join(' · ')}`;
+      const m = new T.Mesh(dotGeo, dotMat('#ff7ad9'));
+      m.scale.setScalar(4);
+      m.position.copy(xz(R + 7, angleFor(idx(k), N), 2));
+      dotsGroup.add(m);
     }
-  }
-
-  // ---------- dynamic rendering ----------
-  function drawSystem() {
-    const N = yearLen(year);
-    const a = angleFor(shown, N);
-    const [ex, ey] = polar(R, a);
-    $('earthSys').setAttribute('transform', `translate(${ex},${ey})`);
-    // night side faces away from the Sun (outward direction = a)
-    $('earthBody').querySelector('path').setAttribute('transform', `rotate(${deg(a)})`);
-
-    // Moon: at new moon it's between Earth and Sun; goes counter-clockwise
-    const ms = new Date(year, 0, 1).getTime() + (shown + 0.5) * 864e5;
-    const p = moonAge(ms) / SYNODIC;
-    const ma = a + Math.PI - 2 * Math.PI * p;
-    const [mx, my] = polar(46, ma);
-    $('moon').setAttribute('transform', `translate(${mx},${my})`);
-    $('moonShade').setAttribute('transform', `rotate(${deg(a)})`);
-
-    // sunbeam
-    const beam = $('beam');
-    const [bx, by] = polar(R - 20, a);
-    beam.setAttribute('x2', bx); beam.setAttribute('y2', by);
-    const grad = $('beamGrad');
-    grad.setAttribute('x1', 0); grad.setAttribute('y1', 0);
-    grad.setAttribute('x2', bx); grad.setAttribute('y2', by);
-
-    // keep the Earth label readable (above when Earth is in the top half, below otherwise)
-    $('earthLabel').setAttribute('y', ey < 0 ? -58 : 70);
   }
 
   function relText(d) {
@@ -652,15 +819,9 @@
     $('moonInfo').textContent = `${Math.round(illum * 100)}% lit · day ${(p * SYNODIC).toFixed(1)} of ${SYNODIC.toFixed(1)}`;
     $('phaseIcon').setAttribute('d', phasePath(p));
 
-    // today marker
-    const tm = $('todayMark');
-    if (today.getFullYear() === year) {
-      const [tx, ty] = polar(R, angleFor(doyOf(today), N));
-      tm.setAttribute('transform', `translate(${tx},${ty})`);
-      tm.style.display = '';
-    } else tm.style.display = 'none';
+    placeToday();
 
-    calMonth = d.getMonth();
+        calMonth = d.getMonth();
     renderCal();
     renderNotes();
   }
@@ -781,7 +942,6 @@
   $('prevMonth').onclick = () => stepMonth(-1);
   $('nextMonth').onclick = () => stepMonth(1);
   $('todayBtn').onclick = () => gotoDate(today);
-  $('sunGroup').addEventListener('click', e => { e.stopPropagation(); gotoDate(today); });
   $('prevYear').onclick = () => setYear(year - 1);
   $('nextYear').onclick = () => setYear(year + 1);
   $('playBtn').onclick = togglePlay;
@@ -808,47 +968,156 @@
     else if (e.key === ' ') { togglePlay(); e.preventDefault(); }
   });
 
-  // ---------- pointer interaction on the orbit ----------
-  function toSvg(evt) {
-    const pt = svg.createSVGPoint();
-    pt.x = evt.clientX; pt.y = evt.clientY;
-    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  // ---------- camera: drag to rotate, scroll to zoom, view presets ----------
+  const PRESETS = { tilt: { theta: 0, phi: 0.98 }, top: { theta: 0, phi: 0.05 } };
+  const cam = { theta: 0, phi: 0.98, zoom: 1, follow: 0 };   // current (eased)
+  const goal = { ...cam };                                   // where the camera is heading
+  const camTarget = gl ? new T.Vector3() : null;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  function setView(name) {
+    // unwind any full turns so the camera takes the short way back
+    const turn = Math.round(cam.theta / (Math.PI * 2)) * Math.PI * 2;
+    cam.theta -= turn; goal.theta -= turn;
+    if (name === 'follow') goal.follow = goal.follow > 0.5 ? 0 : 1;
+    else { Object.assign(goal, PRESETS[name]); goal.zoom = 1; }
+    viewButtons();
   }
-  function dayAt(evt) {
-    const { x, y } = toSvg(evt);
-    const dist = Math.hypot(x, y);
-    if (dist < 90 || dist > R + 110) return null;
+  function viewButtons() {
+    $('viewFollow').classList.toggle('on', goal.follow > 0.5);
+    for (const k in PRESETS) {
+      const p = PRESETS[k];
+      $(k === 'tilt' ? 'viewTilt' : 'viewTop').classList.toggle('on',
+        Math.abs(goal.phi - p.phi) < 0.02 && Math.abs(goal.theta - p.theta) < 0.02);
+    }
+  }
+  $('viewTilt').onclick = () => setView('tilt');
+  $('viewTop').onclick = () => setView('top');
+  $('viewFollow').onclick = () => setView('follow');
+  $('zoomIn').onclick = () => { goal.zoom = clamp(goal.zoom / 1.25, 0.3, 2.5); };
+  $('zoomOut').onclick = () => { goal.zoom = clamp(goal.zoom * 1.25, 0.3, 2.5); };
+
+  function updateCamera() {
+    for (const k in cam) cam[k] += (goal[k] - cam[k]) * 0.12;
+    // distance that fits the whole orbit and its labels, on wide and tall screens alike
+    const fit = (R + 95) / Math.tan(camera.fov * Math.PI / 360) / Math.min(1, camera.aspect);
+    const dist = fit * cam.zoom * (1 - cam.follow * 0.8);
+    camTarget.set(0, 0, 0).lerp(earth.position, cam.follow);
+    const sp = Math.sin(cam.phi);
+    camera.position.set(
+      camTarget.x + dist * sp * Math.sin(cam.theta),
+      camTarget.y + dist * Math.cos(cam.phi),
+      camTarget.z + dist * sp * Math.cos(cam.theta));
+    camera.lookAt(camTarget);
+  }
+
+  if (gl) {
+    const resize = () => {
+      const w = stage.clientWidth, h = stage.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    };
+    const stageObserver = new ResizeObserver(resize);
+    stageObserver.observe(stage);
+    resize();
+  }
+
+  // ---------- pointer interaction ----------
+  const ray = gl ? new T.Raycaster() : null;
+  const ndc = gl ? new T.Vector2() : null;
+  const plane = gl ? new T.Plane(new T.Vector3(0, 1, 0), 0) : null;
+  const hitP = gl ? new T.Vector3() : null;
+  const tmpV = gl ? new T.Vector3() : null;
+
+  function castAt(e) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+  }
+  // Day under the pointer, read from where the pointer ray meets the orbital plane.
+  function dayAtPointer(anyDistance = false) {
+    if (!ray.ray.intersectPlane(plane, hitP)) return null;
+    const dist = Math.hypot(hitP.x, hitP.z);
+    if (!anyDistance && Math.abs(dist - R) > 60) return null;
     const N = yearLen(year);
-    let f = ((-Math.PI / 2 - Math.atan2(y, x)) / (2 * Math.PI)) % 1;
+    let f = ((-Math.PI / 2 - Math.atan2(hitP.z, hitP.x)) / (2 * Math.PI)) % 1;
     if (f < 0) f += 1;
     return Math.min(N - 1, Math.floor(f * N));
   }
-  let dragging = false;
-  svg.addEventListener('pointerdown', e => {
-    const i = dayAt(e);
-    if (i === null) return;
-    dragging = true;
-    svg.setPointerCapture(e.pointerId);
-    select(i);
-  });
-  svg.addEventListener('pointermove', e => {
-    const i = dayAt(e);
-    const ghost = $('ghost');
-    if (i === null || dragging) { ghost.style.display = 'none'; }
-    else {
-      const N = yearLen(year);
-      const [gx, gy] = polar(R, angleFor(i, N));
-      ghost.setAttribute('transform', `translate(${gx},${gy})`);
-      const d = dateOf(year, i);
-      $('ghostText').textContent = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-      ghost.style.display = '';
-    }
-    if (dragging && i !== null && i !== sel) { sel = i; shown = i; updatePanel(); }
-  });
-  const endDrag = () => { dragging = false; };
-  svg.addEventListener('pointerup', endDrag);
-  svg.addEventListener('pointercancel', endDrag);
-  svg.addEventListener('pointerleave', () => { $('ghost').style.display = 'none'; });
+  function tipText(i) {
+    const d = dateOf(year, i), k = keyOf(d);
+    const out = [d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })];
+    const items = [...extFor(k).map(e => e.title), ...(notes[k] || [])];
+    items.slice(0, 3).forEach(t => out.push('• ' + t));
+    if (items.length > 3) out.push(`+${items.length - 3} more`);
+    return out.join('\n');
+  }
+  function placeLabel(node, pos) {
+    tmpV.copy(pos).project(camera);
+    if (tmpV.z > 1 || Math.abs(tmpV.x) > 1.2 || Math.abs(tmpV.y) > 1.2) { node.style.visibility = 'hidden'; return; }
+    const x = (tmpV.x + 1) / 2 * stage.clientWidth, y = (1 - tmpV.y) / 2 * stage.clientHeight;
+    node.style.visibility = '';
+    node.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+  }
+  function hideGhost() { if (gl) ghost3.visible = false; $('ghostTip').hidden = true; }
+
+  let drag = null; // { mode: 'date' | 'cam' | 'sun', x, y, moved }
+  if (gl) {
+    const cv = renderer.domElement;
+    cv.addEventListener('pointerdown', e => {
+      castAt(e);
+      const onSun = ray.intersectObject(sunMesh).length > 0;
+      const onEarth = ray.intersectObject(earthSpin).length > 0;
+      const i = dayAtPointer();
+      drag = { mode: onSun ? 'sun' : onEarth || i !== null ? 'date' : 'cam', x: e.clientX, y: e.clientY, moved: 0 };
+      try { cv.setPointerCapture(e.pointerId); } catch {}
+      if (drag.mode === 'date' && i !== null) select(i);
+      if (drag.mode === 'cam') stage.classList.add('dragging');
+      hideGhost();
+    });
+    cv.addEventListener('pointermove', e => {
+      if (drag) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        drag.x = e.clientX; drag.y = e.clientY;
+        drag.moved += Math.abs(dx) + Math.abs(dy);
+        if (drag.mode === 'sun' && drag.moved > 4) { drag.mode = 'cam'; stage.classList.add('dragging'); }
+        if (drag.mode === 'cam') {
+          goal.theta = cam.theta = cam.theta - dx * 0.006;
+          goal.phi = cam.phi = clamp(cam.phi - dy * 0.006, 0.05, 1.5);
+          viewButtons();
+        } else if (drag.mode === 'date') {
+          castAt(e);
+          const i = dayAtPointer(true);
+          if (i !== null && i !== sel) { sel = i; shown = i; updatePanel(); }
+        }
+        return;
+      }
+      castAt(e);
+      const onSun = ray.intersectObject(sunMesh).length > 0;
+      const i = onSun ? null : dayAtPointer();
+      stage.classList.toggle('pick', onSun || i !== null || ray.intersectObject(earthSpin).length > 0);
+      if (i === null) { hideGhost(); return; }
+      ghost3.position.copy(xz(R, angleFor(i, yearLen(year)), 1));
+      ghost3.visible = true;
+      const tip = $('ghostTip');
+      tip.textContent = tipText(i);
+      tip.hidden = false;
+    });
+    const end = () => {
+      if (drag && drag.mode === 'sun' && drag.moved <= 4) gotoDate(today);
+      drag = null;
+      stage.classList.remove('dragging');
+    };
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('pointerleave', () => { if (!drag) hideGhost(); });
+    cv.addEventListener('wheel', e => {
+      e.preventDefault();
+      goal.zoom = clamp(goal.zoom * Math.exp(e.deltaY * 0.0012), 0.3, 2.5);
+    }, { passive: false });
+  }
 
   // ---------- external calendars: shared helpers ----------
   const store = {
@@ -1223,16 +1492,56 @@
   icsUi();
 
   // ---------- animation loop ----------
-  function frame() {
+  let lastT = performance.now(), clock = 0;
+  const labelPos = gl ? new T.Vector3() : null;
+
+  function draw3D(dt) {
+    const N = yearLen(year);
+    const a = angleFor(shown, N);
+    earth.position.set(R * Math.cos(a), 0, R * Math.sin(a));
+
+    if (!reduceMotion) {
+      earthSpin.rotation.y += dt * 0.35;
+      clouds.rotation.y += dt * 0.42;
+      sunMesh.rotation.y += dt * 0.03;
+      const b = 1 + 0.04 * Math.sin(clock * 1.3);
+      sunGlow.scale.set(300 * b, 300 * b, 1);
+      const p = (clock % 2.2) / 2.2;
+      todayPulse.scale.setScalar(0.6 + 1.6 * p);
+      todayPulse.material.opacity = 0.9 * (1 - p);
+    }
+
+    // Moon: between Earth and Sun at new moon, then counter-clockwise. The Sun's light draws the phase.
+    const ms = new Date(year, 0, 1).getTime() + (shown + 0.5) * 864e5;
+    const ma = a + Math.PI - 2 * Math.PI * (moonAge(ms) / SYNODIC);
+    moon.position.set(MOON_ORBIT * Math.cos(ma), 0, MOON_ORBIT * Math.sin(ma));
+    moon.lookAt(earth.position); // keep the same face toward Earth
+
+    const bp = beam.geometry.attributes.position;
+    bp.setXYZ(1, earth.position.x, 0, earth.position.z);
+    bp.needsUpdate = true;
+
+    updateCamera();
+    const fade = Math.max(0, 1 - cam.follow * 1.2);
+    for (const m of yearLabels) { m.opacity = fade; m.visible = fade > 0.01; }
+    renderer.render(scene, camera);
+
+    placeLabel($('earthLabel'), labelPos.copy(earth.position).setY(36));
+    if (ghost3.visible) placeLabel($('ghostTip'), labelPos.copy(ghost3.position).setY(14));
+  }
+
+  function frame(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000);
+    lastT = now;
+    clock += dt;
     const diff = sel - shown;
     if (Math.abs(diff) > 0.002) shown += diff * 0.16; else shown = sel;
-    drawSystem();
+    if (gl) draw3D(dt);
     requestAnimationFrame(frame);
   }
 
   buildYear();
   updatePanel();
-  drawSystem();
   requestAnimationFrame(frame);
 })();
 </script>
