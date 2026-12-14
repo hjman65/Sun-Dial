@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sun-Dial — a solar system calendar</title>
+<meta name="claude:search" content="An interactive calendar drawn as a solar system: Earth orbits the Sun on a ring divided into months and days, and its position marks the chosen date. Click or drag around the orbit, step by day or month, or play the orbit; a side panel shows the date, season, distance to the Sun, orbital speed, moon phase, a month grid and personal notes, and events from Google Calendar can be shown by signing in or importing an .ics export. Dark starfield styling, like an orrery or orbital calendar.">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #03050c;
+    --panel: rgba(14, 18, 32, 0.82);
+    --line: rgba(255, 255, 255, 0.08);
+    --text: #e8ecf6;
+    --muted: #8a93ab;
+    --accent: #ffc24b;
+    --earth: #4aa3ff;
+    --winter: #6aa8ff;
+    --spring: #6fdc9a;
+    --summer: #ffcb5c;
+    --autumn: #ff8a5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(ellipse at 40% 50%, #0b1124 0%, #05070f 55%, #000 100%);
+    color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  .app { display: grid; grid-template-columns: 1fr 380px; height: 100vh; }
+  .stage { position: relative; overflow: hidden; min-height: 0; }
+  #sky { width: 100%; height: 100%; display: block; overflow: visible; cursor: crosshair; user-select: none; touch-action: none; }
+
+  /* ---- side panel ---- */
+  .panel {
+    background: var(--panel);
+    backdrop-filter: blur(14px);
+    border-left: 1px solid var(--line);
+    padding: 22px 22px 30px;
+    overflow-y: auto;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; }
+  .brand h1 { margin: 0; font-size: 20px; letter-spacing: .04em; }
+  .brand h1 span { color: var(--accent); }
+  .brand small { color: var(--muted); }
+
+  .date-weekday { color: var(--accent); text-transform: uppercase; letter-spacing: .14em; font-size: 12px; font-weight: 600; }
+  .date-big { font-size: 30px; font-weight: 650; line-height: 1.15; margin: 2px 0 4px; }
+  .date-rel { color: var(--muted); font-size: 13px; min-height: 19px; }
+
+  .controls { display: flex; gap: 6px; margin: 16px 0 6px; flex-wrap: wrap; }
+  button {
+    background: rgba(255,255,255,0.06); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 7px 11px; font: inherit; cursor: pointer;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.18); }
+  button.primary { background: rgba(255,194,75,0.16); border-color: rgba(255,194,75,0.4); color: #ffe2a3; }
+  button.icon { padding: 7px 10px; min-width: 36px; }
+  .year-row { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  .year-row b { color: var(--text); font-size: 14px; }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+  .stat { background: rgba(255,255,255,0.035); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+  .stat .v { font-size: 16px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat .s { color: var(--muted); font-size: 12px; }
+  .stat.wide { grid-column: span 2; display: flex; align-items: center; gap: 12px; }
+  .progress { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.08); margin-top: 6px; overflow: hidden; }
+  .progress > div { height: 100%; background: linear-gradient(90deg, var(--earth), var(--accent)); }
+
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin: 22px 0 10px; font-weight: 600; }
+
+  /* mini month */
+  .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .cal-head b { font-size: 14px; }
+  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
+  .cal .dow { color: var(--muted); font-size: 11px; padding: 2px 0; }
+  .cal .d {
+    position: relative; padding: 6px 0; border-radius: 7px; cursor: pointer;
+    font-variant-numeric: tabular-nums; font-size: 13px;
+  }
+  .cal .d:hover { background: rgba(255,255,255,0.08); }
+  .cal .d.today { outline: 1px solid var(--earth); }
+  .cal .d.sel { background: var(--accent); color: #1a1200; font-weight: 700; }
+  .cal .d.has::after {
+    content: ""; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px;
+    margin-left: -2px; border-radius: 50%; background: #ff7ad9;
+  }
+  .cal .d.sel.has::after { background: #1a1200; }
+
+  /* notes */
+  .notes { list-style: none; padding: 0; margin: 0 0 8px; }
+  .notes li {
+    display: flex; align-items: center; gap: 8px; padding: 7px 10px; margin-bottom: 5px;
+    background: rgba(255,122,217,0.08); border: 1px solid rgba(255,122,217,0.22); border-radius: 8px;
+  }
+  .notes li span { flex: 1; word-break: break-word; }
+  .notes li button { padding: 2px 8px; font-size: 12px; }
+  .notes .empty { background: none; border: 1px dashed var(--line); color: var(--muted); }
+  .notes li.ext { background: rgba(94,200,255,0.06); border: 1px solid rgba(94,200,255,0.2); border-left: 3px solid var(--c, #5ec8ff); align-items: flex-start; }
+  .notes li .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 48px; padding-top: 1px; }
+  .notes li .src { display: block; color: var(--muted); font-size: 11.5px; }
+  .cal .d.ext::before {
+    content: ""; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px;
+    margin-left: -2px; border-radius: 50%; background: #5ec8ff;
+  }
+  .cal .d.has.ext::before { margin-left: -5px; }
+  .cal .d.has.ext::after { margin-left: 1px; }
+  .cal .d.sel.ext::before { background: #1a1200; }
+
+  /* google calendar / ics */
+  .gcal { background: rgba(255,255,255,0.035); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .gcal .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .gcal .status { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+  .gcal .status:empty { display: none; }
+  .gcal .status.ok { color: #8fe3b0; }
+  .gcal .status.err { color: #ff9c8a; }
+  .gcal details { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .gcal summary { cursor: pointer; color: var(--text); }
+  .gcal ol { padding-left: 18px; margin: 8px 0; }
+  .gcal li { margin: 3px 0; }
+  .gcal code { font-size: 11.5px; color: #ffe2a3; overflow-wrap: anywhere; }
+  .gcal input[type=text] {
+    width: 100%; background: rgba(0,0,0,0.3); border: 1px solid var(--line); border-radius: 8px;
+    color: var(--text); padding: 8px 10px; font: inherit; font-size: 13px; margin: 4px 0 6px;
+  }
+  .gcal-cals { list-style: none; padding: 0; margin: 8px 0 0; font-size: 12.5px; }
+  .gcal-cals:empty { display: none; }
+  .gcal-cals label { display: flex; gap: 8px; align-items: center; padding: 2px 0; cursor: pointer; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .note-form { display: flex; gap: 6px; }
+  .note-form input {
+    flex: 1; background: rgba(0,0,0,0.3); border: 1px solid var(--line); border-radius: 8px;
+    color: var(--text); padding: 8px 10px; font: inherit;
+  }
+  .note-form input:focus { outline: none; border-color: rgba(255,194,75,0.5); }
+  .astro-list { color: var(--muted); font-size: 12.5px; margin: 0; padding-left: 16px; }
+  .astro-list li { margin: 2px 0; }
+  .astro-list b { color: var(--text); font-weight: 500; }
+
+  .hint { color: var(--muted); font-size: 11.5px; margin-top: 22px; border-top: 1px solid var(--line); padding-top: 12px; }
+  kbd { background: rgba(255,255,255,0.08); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
+
+  /* svg bits */
+  .month-label { fill: #c9d0e3; font-size: 15px; font-weight: 600; letter-spacing: .12em; text-anchor: middle; dominant-baseline: middle; }
+  .season-label { fill: rgba(255,255,255,0.35); font-size: 11px; letter-spacing: .18em; text-anchor: middle; dominant-baseline: middle; }
+  .astro-label { fill: rgba(255,255,255,0.55); font-size: 10px; text-anchor: middle; dominant-baseline: middle; }
+  .earth-label { fill: #fff; font-size: 13px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: rgba(0,0,0,.7); stroke-width: 4px; }
+  .tip-label { fill: #fff; font-size: 12px; text-anchor: middle; paint-order: stroke; stroke: rgba(0,0,0,.8); stroke-width: 4px; }
+  .sun-year { fill: #4a2500; font-size: 22px; font-weight: 800; text-anchor: middle; dominant-baseline: middle; letter-spacing: .06em; pointer-events: none; }
+  #sunGroup { cursor: pointer; }
+  .corona { animation: breathe 5s ease-in-out infinite; transform-origin: 0 0; }
+  @keyframes breathe { 0%,100% { transform: scale(1); opacity: .55; } 50% { transform: scale(1.08); opacity: .8; } }
+  .today-pulse { animation: pulse 2.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes pulse { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.4); opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) { .corona, .today-pulse { animation: none; } }
+  @media (max-width: 900px) {
+    body { overflow: auto; }
+    .app { grid-template-columns: 1fr; height: auto; }
+    .stage { height: 92vw; max-height: 80vh; }
+    .panel { border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <main class="stage">
+    <svg id="sky" viewBox="-500 -500 1000 1000" aria-label="Orbit calendar">
+      <defs>
+        <radialGradient id="sunGrad">
+          <stop offset="0%" stop-color="#fff6d6"/>
+          <stop offset="45%" stop-color="#ffd25e"/>
+          <stop offset="85%" stop-color="#ff9a1f"/>
+          <stop offset="100%" stop-color="#ff7a00"/>
+        </radialGradient>
+        <radialGradient id="coronaGrad">
+          <stop offset="0%" stop-color="rgba(255,190,70,0.55)"/>
+          <stop offset="60%" stop-color="rgba(255,140,30,0.12)"/>
+          <stop offset="100%" stop-color="rgba(255,120,0,0)"/>
+        </radialGradient>
+        <radialGradient id="earthGrad" cx="35%" cy="35%">
+          <stop offset="0%" stop-color="#9fd4ff"/>
+          <stop offset="50%" stop-color="#2e86de"/>
+          <stop offset="100%" stop-color="#123c7a"/>
+        </radialGradient>
+        <radialGradient id="earthGlow">
+          <stop offset="0%" stop-color="rgba(74,163,255,0.45)"/>
+          <stop offset="100%" stop-color="rgba(74,163,255,0)"/>
+        </radialGradient>
+        <linearGradient id="beamGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="rgba(255,200,90,0.35)"/>
+          <stop offset="100%" stop-color="rgba(255,200,90,0)"/>
+        </linearGradient>
+      </defs>
+
+      <g id="stars"></g>
+      <g id="seasons"></g>
+      <g id="ring"></g>
+      <g id="ticks"></g>
+      <g id="labels"></g>
+      <g id="astro"></g>
+      <g id="eventDots"></g>
+
+      <line id="beam" x1="0" y1="0" x2="0" y2="0" stroke="url(#beamGrad)" stroke-width="2"/>
+
+      <g id="sunGroup">
+        <circle class="corona" r="120" fill="url(#coronaGrad)"/>
+        <circle r="62" fill="url(#sunGrad)"/>
+        <text class="sun-year" id="sunYear" y="1">2026</text>
+      </g>
+
+      <g id="todayMark">
+        <circle class="today-pulse" r="10" fill="none" stroke="var(--earth)" stroke-width="2"/>
+        <circle r="4" fill="var(--earth)"/>
+      </g>
+
+      <g id="ghost" style="display:none">
+        <circle r="9" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.6)" stroke-dasharray="3 3"/>
+        <text class="tip-label" id="ghostText" y="-16"></text>
+      </g>
+
+      <g id="earthSys">
+        <circle r="46" fill="none" stroke="rgba(255,255,255,0.12)" stroke-dasharray="2 4"/>
+        <circle r="30" fill="url(#earthGlow)"/>
+        <g id="earthBody">
+          <circle r="15" fill="url(#earthGrad)"/>
+          <path d="M0,-15 A15,15 0 0 1 0,15 Z" fill="rgba(0,0,20,0.62)"/>
+        </g>
+        <g id="moon">
+          <circle r="5.5" fill="#d9dce3"/>
+          <path id="moonShade" d="M0,-5.5 A5.5,5.5 0 0 1 0,5.5 Z" fill="rgba(0,0,15,0.72)"/>
+        </g>
+        <text class="earth-label" id="earthLabel" y="-56"></text>
+      </g>
+    </svg>
+  </main>
+
+  <aside class="panel">
+    <div class="brand">
+      <h1>Sun<span>·</span>Dial</h1>
+      <small>a calendar measured in orbit</small>
+    </div>
+
+    <div class="date-weekday" id="weekday"></div>
+    <div class="date-big" id="bigDate"></div>
+    <div class="date-rel" id="relDate"></div>
+
+    <div class="controls">
+      <button class="icon" id="prevMonth" title="Previous month (↓)">«</button>
+      <button class="icon" id="prevDay" title="Previous day (←)">‹</button>
+      <button class="primary" id="todayBtn" title="Jump to today (T)">Today</button>
+      <button class="icon" id="nextDay" title="Next day (→)">›</button>
+      <button class="icon" id="nextMonth" title="Next month (↑)">»</button>
+      <button id="playBtn" title="Play / pause the orbit (Space)">▶ Orbit</button>
+    </div>
+    <div class="year-row">
+      Year <button class="icon" id="prevYear">‹</button><b id="yearLabel"></b><button class="icon" id="nextYear">›</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="k">Day of year</div>
+        <div class="v" id="doy"></div>
+        <div class="progress"><div id="yearProg"></div></div>
+      </div>
+      <div class="stat">
+        <div class="k">Orbit travelled</div>
+        <div class="v" id="orbitDeg"></div>
+        <div class="s" id="orbitKm"></div>
+      </div>
+      <div class="stat">
+        <div class="k">Distance to Sun</div>
+        <div class="v" id="dist"></div>
+        <div class="s" id="distKm"></div>
+      </div>
+      <div class="stat">
+        <div class="k">Orbital speed</div>
+        <div class="v" id="speed"></div>
+        <div class="s" id="speedH"></div>
+      </div>
+      <div class="stat">
+        <div class="k">Season (North)</div>
+        <div class="v" id="season"></div>
+        <div class="s" id="seasonS"></div>
+      </div>
+      <div class="stat">
+        <div class="k">Daylight · lat 52°N</div>
+        <div class="v" id="daylight"></div>
+        <div class="s">approximate</div>
+      </div>
+      <div class="stat wide">
+        <svg width="44" height="44" viewBox="-22 -22 44 44">
+          <circle r="20" fill="#1b2033"/>
+          <path id="phaseIcon" fill="#e9ecf3"/>
+          <circle r="20" fill="none" stroke="rgba(255,255,255,0.15)"/>
+        </svg>
+        <div>
+          <div class="k">Moon</div>
+          <div class="v" id="moonName"></div>
+          <div class="s" id="moonInfo"></div>
+        </div>
+      </div>
+    </div>
+
+    <h2>Month</h2>
+    <div class="cal-head">
+      <button class="icon" id="calPrev">‹</button>
+      <b id="calTitle"></b>
+      <button class="icon" id="calNext">›</button>
+    </div>
+    <div class="cal" id="cal"></div>
+
+    <h2>This day</h2>
+    <ul class="notes" id="notes"></ul>
+    <form class="note-form" id="noteForm">
+      <input id="noteInput" placeholder="Add an event or reminder…" autocomplete="off" maxlength="140">
+      <button class="primary" type="submit">Add</button>
+    </form>
+
+    <h2>Google Calendar</h2>
+    <div class="gcal">
+      <div class="row">
+        <button class="primary" id="gConnect">Connect Google Calendar</button>
+        <button id="gRefresh" hidden>Refresh</button>
+        <button id="gDisconnect" hidden>Disconnect</button>
+      </div>
+      <p class="status" id="gStatus"></p>
+      <ul class="gcal-cals" id="gCals"></ul>
+      <div class="row" style="margin-top:10px">
+        <button id="icsBtn">Import .ics file</button>
+        <button id="icsClear" hidden>Remove imported</button>
+        <input type="file" id="icsFile" accept=".ics,text/calendar" multiple hidden>
+      </div>
+      <p class="status" id="icsStatus"></p>
+      <details id="gSetup">
+        <summary>One-time setup for live sync</summary>
+        <ol>
+          <li>In the <a href="https://console.cloud.google.com/" style="color:#9fd4ff">Google Cloud Console</a>, create a project and enable the <b>Google Calendar API</b>.</li>
+          <li>Set up the OAuth consent screen (External) and add your Google account as a test user.</li>
+          <li>Create an OAuth client ID of type <b>Web application</b> with <code id="gOrigin"></code> as an authorised JavaScript origin.</li>
+          <li>Paste the client ID here, then press Connect:</li>
+        </ol>
+        <input type="text" id="gClientId" placeholder="1234-abc.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
+        <div>Access is read-only, and the sign-in token stays in this tab. No setup? In Google Calendar go to Settings › Import &amp; export › Export, unzip the download and use <b>Import .ics file</b>.</div>
+      </details>
+    </div>
+
+    <h2>Orbital landmarks this year</h2>
+    <ul class="astro-list" id="astroList"></ul>
+
+    <div class="hint">
+      Click or drag anywhere around the orbit to move Earth. Click the Sun to return to today.<br>
+      <kbd>←</kbd> <kbd>→</kbd> day · <kbd>↑</kbd> <kbd>↓</kbd> month · <kbd>T</kbd> today · <kbd>Space</kbd> play
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  // ---------- constants & helpers ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  const R = 330;                 // orbit radius (svg units)
+  const RING_IN = R - 14, RING_OUT = R + 14;
+  const AU_KM = 149597870.7;
+  const ECC = 0.0167;
+  const SYNODIC = 29.530588853;
+  const REF_NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+  const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const WEEKDAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const SEASON_COLORS = { Winter: 'var(--winter)', Spring: 'var(--spring)', Summer: 'var(--summer)', Autumn: 'var(--autumn)' };
+
+  const $ = id => document.getElementById(id);
+  const el = (tag, attrs = {}, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const pad = n => String(n).padStart(2, '0');
+  const isLeap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const yearLen = y => isLeap(y) ? 366 : 365;
+  const doyOf = d => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 1)) / 864e5);
+  const dateOf = (y, i) => new Date(y, 0, 1 + i);
+  const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  // Earth moves counter-clockwise (seen from above the north pole). Jan 1 sits at the top.
+  const angleFor = (i, N) => -Math.PI / 2 - 2 * Math.PI * (i + 0.5) / N;
+  const edgeAngle = (i, N) => -Math.PI / 2 - 2 * Math.PI * i / N;
+  const polar = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+  const deg = a => a * 180 / Math.PI;
+
+  function sector(r1, r2, a0, a1) { // a0 -> a1 counter-clockwise (a1 < a0)
+    const large = (a0 - a1) > Math.PI ? 1 : 0;
+    const [x0, y0] = polar(r2, a0), [x1, y1] = polar(r2, a1);
+    const [x2, y2] = polar(r1, a1), [x3, y3] = polar(r1, a0);
+    return `M${x0},${y0} A${r2},${r2} 0 ${large} 0 ${x1},${y1} L${x2},${y2} A${r1},${r1} 0 ${large} 1 ${x3},${y3} Z`;
+  }
+
+  // ---------- astronomy (good-enough approximations) ----------
+  const astroDates = y => ([
+    { name: 'Perihelion', short: 'Perihelion', date: new Date(y, 0, 3), desc: 'closest to the Sun' },
+    { name: 'March equinox', short: 'Equinox', date: new Date(y, 2, 20), desc: 'equal day & night' },
+    { name: 'June solstice', short: 'Solstice', date: new Date(y, 5, 21), desc: 'longest day (N)' },
+    { name: 'Aphelion', short: 'Aphelion', date: new Date(y, 6, 4), desc: 'farthest from the Sun' },
+    { name: 'September equinox', short: 'Equinox', date: new Date(y, 8, 22), desc: 'equal day & night' },
+    { name: 'December solstice', short: 'Solstice', date: new Date(y, 11, 21), desc: 'shortest day (N)' },
+  ]);
+
+  function seasonOf(d) {
+    const y = d.getFullYear();
+    const [, eq1, sol1, , eq2, sol2] = astroDates(y).map(a => a.date);
+    if (d < eq1) return { n: 'Winter', next: eq1 };
+    if (d < sol1) return { n: 'Spring', next: sol1 };
+    if (d < eq2) return { n: 'Summer', next: eq2 };
+    if (d < sol2) return { n: 'Autumn', next: sol2 };
+    return { n: 'Winter', next: new Date(y + 1, 2, 20) };
+  }
+  const opposite = { Winter: 'Summer', Summer: 'Winter', Spring: 'Autumn', Autumn: 'Spring' };
+
+  const meanAnomaly = doy => 2 * Math.PI * (doy - 2) / 365.256;
+  const distanceAU = doy => 1 - ECC * Math.cos(meanAnomaly(doy));
+  const speedKms = r => 29.78 * Math.sqrt(2 / r - 1);
+
+  function daylightHours(doy, latDeg = 52) {
+    const decl = -23.44 * Math.cos(2 * Math.PI * (doy + 10) / 365) * Math.PI / 180;
+    const lat = latDeg * Math.PI / 180;
+    const x = Math.max(-1, Math.min(1, -Math.tan(lat) * Math.tan(decl)));
+    return 24 * Math.acos(x) / Math.PI;
+  }
+
+  function moonAge(ms) {
+    let a = ((ms - REF_NEW_MOON) / 864e5) % SYNODIC;
+    return a < 0 ? a + SYNODIC : a;
+  }
+  function moonName(p) {
+    if (p < 0.0339) return 'New Moon';
+    if (p < 0.216) return 'Waxing Crescent';
+    if (p < 0.284) return 'First Quarter';
+    if (p < 0.466) return 'Waxing Gibbous';
+    if (p < 0.534) return 'Full Moon';
+    if (p < 0.716) return 'Waning Gibbous';
+    if (p < 0.784) return 'Last Quarter';
+    if (p < 0.966) return 'Waning Crescent';
+    return 'New Moon';
+  }
+  function phasePath(p, r = 20) {
+    const rx = Math.abs(Math.cos(2 * Math.PI * p)) * r;
+    if (p < 0.5) {
+      const sweep = p < 0.25 ? 0 : 1;
+      return `M0,${-r} A${r},${r} 0 0 1 0,${r} A${rx},${r} 0 0 ${sweep} 0,${-r} Z`;
+    }
+    const sweep = p < 0.75 ? 0 : 1;
+    return `M0,${-r} A${r},${r} 0 0 0 0,${r} A${rx},${r} 0 0 ${sweep} 0,${-r} Z`;
+  }
+
+  // ---------- state ----------
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let year = today.getFullYear();
+  let sel = doyOf(today);
+  let shown = sel;               // eased position (fractional day index)
+  let calMonth = today.getMonth();
+  let playing = null;
+  let notes = {};
+  try { notes = JSON.parse(localStorage.getItem('sundial-notes') || '{}'); } catch { notes = {}; }
+  const saveNotes = () => localStorage.setItem('sundial-notes', JSON.stringify(notes));
+
+  const svg = $('sky');
+
+  // ---------- stars (seeded so they don't jump) ----------
+  (function stars() {
+    let s = 42;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const g = $('stars');
+    for (let i = 0; i < 420; i++) {
+      el('circle', {
+        cx: (rnd() * 2 - 1) * 1100, cy: (rnd() * 2 - 1) * 700,
+        r: (rnd() ** 3 * 1.6 + 0.3).toFixed(2),
+        fill: `rgba(255,255,255,${(0.15 + rnd() * 0.6).toFixed(2)})`
+      }, g);
+    }
+  })();
+
+  // ---------- static year rendering ----------
+  function buildYear() {
+    const N = yearLen(year);
+    ['seasons', 'ring', 'ticks', 'labels', 'astro'].forEach(id => $(id).innerHTML = '');
+    $('sunYear').textContent = year;
+    $('yearLabel').textContent = year;
+
+    // season wedges (faint background) + labels
+    const ad = astroDates(year);
+    const bounds = [
+      [0, doyOf(ad[1].date), 'Winter'],
+      [doyOf(ad[1].date), doyOf(ad[2].date), 'Spring'],
+      [doyOf(ad[2].date), doyOf(ad[4].date), 'Summer'],
+      [doyOf(ad[4].date), doyOf(ad[5].date), 'Autumn'],
+      [doyOf(ad[5].date), N, 'Winter'],
+    ];
+    for (const [a, b, name] of bounds) {
+      el('path', { d: sector(80, RING_IN - 2, edgeAngle(a, N), edgeAngle(b, N)), fill: SEASON_COLORS[name], opacity: 0.045 }, $('seasons'));
+      if (b - a > 40) {
+        const [x, y] = polar(RING_IN - 60, angleFor((a + b) / 2, N));
+        const t = el('text', { x, y, class: 'season-label' }, $('seasons'));
+        t.textContent = name.toUpperCase();
+      }
+    }
+
+    // month ring segments
+    for (let m = 0; m < 12; m++) {
+      const a = doyOf(new Date(year, m, 1));
+      const b = m === 11 ? N : doyOf(new Date(year, m + 1, 1));
+      const season = seasonOf(new Date(year, m, 15)).n;
+      el('path', {
+        d: sector(RING_IN, RING_OUT, edgeAngle(a, N) - 0.003, edgeAngle(b, N) + 0.003),
+        fill: SEASON_COLORS[season], opacity: m % 2 ? 0.22 : 0.32
+      }, $('ring'));
+      const mid = angleFor((a + b - 1) / 2, N);
+      const [lx, ly] = polar(R + 62, mid);
+      const lbl = el('text', { x: lx, y: ly, class: 'month-label' }, $('labels'));
+      lbl.textContent = MONTHS[m].slice(0, 3).toUpperCase();
+    }
+
+    // day ticks
+    let ticks = '';
+    for (let i = 0; i < N; i++) {
+      const d = dateOf(year, i);
+      const first = d.getDate() === 1;
+      const len = first ? 22 : (d.getDay() === 1 ? 9 : 5);
+      const a = edgeAngle(i, N);
+      const [x1, y1] = polar(RING_OUT + 2, a), [x2, y2] = polar(RING_OUT + 2 + len, a);
+      ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(255,255,255,${first ? 0.55 : 0.2})" stroke-width="${first ? 1.5 : 1}"/>`;
+    }
+    $('ticks').innerHTML = ticks;
+    el('circle', { r: R, fill: 'none', stroke: 'rgba(255,255,255,0.25)', 'stroke-width': 1 }, $('ring'));
+
+    // astro landmarks
+    const list = $('astroList');
+    list.innerHTML = '';
+    for (const ev of ad) {
+      const i = doyOf(ev.date), a = angleFor(i, N);
+      const [x1, y1] = polar(RING_IN - 2, a), [x2, y2] = polar(RING_IN - 26, a);
+      el('line', { x1, y1, x2, y2, stroke: 'rgba(255,255,255,0.4)', 'stroke-dasharray': '2 2' }, $('astro'));
+      const [tx, ty] = polar(RING_IN - 36, a);
+      const t = el('text', { x: tx, y: ty, class: 'astro-label' }, $('astro'));
+      t.textContent = ev.short;
+      const li = document.createElement('li');
+      li.innerHTML = `<b>${ev.name}</b> — ${ev.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${ev.desc}`;
+      list.appendChild(li);
+    }
+    buildEventDots();
+    if (G.token && !G.byYear[year]) gLoadYear(year);
+  }
+
+  function buildEventDots() {
+    const g = $('eventDots'), N = yearLen(year);
+    g.innerHTML = '';
+    const idx = k => { const [y, m, d] = k.split('-').map(Number); return doyOf(new Date(y, m - 1, d)); };
+    // calendar events: a dot per busy day, just inside the orbit line, sized by how busy the day is
+    const extKeys = new Set([...Object.keys(G.byYear[year] || {}), ...Object.keys(expandIcs(year))]);
+    for (const k of extKeys) {
+      const list = extFor(k);
+      if (!list.length) continue;
+      const [x, yy] = polar(R - 7, angleFor(idx(k), N));
+      const c = el('circle', { cx: x, cy: yy, r: Math.min(2.2 + list.length * 0.6, 4.5), fill: list[0].color, stroke: '#03101c', 'stroke-width': 1 }, g);
+      el('title', {}, c).textContent = `${k}: ${list.map(e => e.title).join(' · ')}`;
+    }
+    for (const k in notes) {
+      if (!notes[k].length || !k.startsWith(year + '-')) continue;
+      const [x, yy] = polar(R + 7, angleFor(idx(k), N));
+      const c = el('circle', { cx: x, cy: yy, r: 4.5, fill: '#ff7ad9', stroke: '#2a0a22', 'stroke-width': 1.5 }, g);
+      const t = el('title', {}, c);
+      t.textContent = `${k}: ${notes[k].join(' · ')}`;
+    }
+  }
+
+  // ---------- dynamic rendering ----------
+  function drawSystem() {
+    const N = yearLen(year);
+    const a = angleFor(shown, N);
+    const [ex, ey] = polar(R, a);
+    $('earthSys').setAttribute('transform', `translate(${ex},${ey})`);
+    // night side faces away from the Sun (outward direction = a)
+    $('earthBody').querySelector('path').setAttribute('transform', `rotate(${deg(a)})`);
+
+    // Moon: at new moon it's between Earth and Sun; goes counter-clockwise
+    const ms = new Date(year, 0, 1).getTime() + (shown + 0.5) * 864e5;
+    const p = moonAge(ms) / SYNODIC;
+    const ma = a + Math.PI - 2 * Math.PI * p;
+    const [mx, my] = polar(46, ma);
+    $('moon').setAttribute('transform', `translate(${mx},${my})`);
+    $('moonShade').setAttribute('transform', `rotate(${deg(a)})`);
+
+    // sunbeam
+    const beam = $('beam');
+    const [bx, by] = polar(R - 20, a);
+    beam.setAttribute('x2', bx); beam.setAttribute('y2', by);
+    const grad = $('beamGrad');
+    grad.setAttribute('x1', 0); grad.setAttribute('y1', 0);
+    grad.setAttribute('x2', bx); grad.setAttribute('y2', by);
+
+    // keep the Earth label readable (above when Earth is in the top half, below otherwise)
+    $('earthLabel').setAttribute('y', ey < 0 ? -58 : 70);
+  }
+
+  function relText(d) {
+    const diff = Math.round((d - today) / 864e5);
+    if (diff === 0) return 'Today';
+    if (diff === 1) return 'Tomorrow';
+    if (diff === -1) return 'Yesterday';
+    const abs = Math.abs(diff);
+    const span = abs >= 60 ? `${abs} days (≈ ${(abs / 30.44).toFixed(1)} months)` : `${abs} days`;
+    return diff > 0 ? `In ${span}` : `${span} ago`;
+  }
+
+  function updatePanel() {
+    const N = yearLen(year);
+    const d = dateOf(year, sel);
+    $('weekday').textContent = WEEKDAYS[d.getDay()];
+    $('bigDate').textContent = `${d.getDate()} ${MONTHS[d.getMonth()]} ${year}`;
+    $('relDate').textContent = relText(d);
+    $('earthLabel').textContent = `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`;
+
+    $('doy').textContent = `${sel + 1} / ${N}`;
+    $('yearProg').style.width = `${((sel + 1) / N * 100).toFixed(1)}%`;
+    const frac = (sel + 0.5) / N;
+    $('orbitDeg').textContent = `${(frac * 360).toFixed(1)}°`;
+    $('orbitKm').textContent = `≈ ${(frac * 940).toFixed(0)} M km of 940 M`;
+
+    const r = distanceAU(sel);
+    $('dist').textContent = `${r.toFixed(4)} AU`;
+    $('distKm').textContent = `${(r * AU_KM / 1e6).toFixed(2)} M km`;
+    const v = speedKms(r);
+    $('speed').textContent = `${v.toFixed(2)} km/s`;
+    $('speedH').textContent = `${Math.round(v * 3600).toLocaleString()} km/h`;
+
+    const s = seasonOf(d);
+    $('season').textContent = s.n;
+    $('season').style.color = SEASON_COLORS[s.n];
+    const left = Math.round((s.next - d) / 864e5);
+    $('seasonS').textContent = `${opposite[s.n]} in the South · ${left} d left`;
+
+    const h = daylightHours(sel);
+    $('daylight').textContent = `${Math.floor(h)}h ${pad(Math.round((h % 1) * 60) % 60)}m`;
+
+    const p = moonAge(d.getTime() + 12 * 3600e3) / SYNODIC;
+    const illum = (1 - Math.cos(2 * Math.PI * p)) / 2;
+    $('moonName').textContent = moonName(p);
+    $('moonInfo').textContent = `${Math.round(illum * 100)}% lit · day ${(p * SYNODIC).toFixed(1)} of ${SYNODIC.toFixed(1)}`;
+    $('phaseIcon').setAttribute('d', phasePath(p));
+
+    // today marker
+    const tm = $('todayMark');
+    if (today.getFullYear() === year) {
+      const [tx, ty] = polar(R, angleFor(doyOf(today), N));
+      tm.setAttribute('transform', `translate(${tx},${ty})`);
+      tm.style.display = '';
+    } else tm.style.display = 'none';
+
+    calMonth = d.getMonth();
+    renderCal();
+    renderNotes();
+  }
+
+  function renderCal() {
+    const cal = $('cal');
+    cal.innerHTML = '';
+    $('calTitle').textContent = `${MONTHS[calMonth]} ${year}`;
+    ['Mo','Tu','We','Th','Fr','Sa','Su'].forEach(w => {
+      const c = document.createElement('div'); c.className = 'dow'; c.textContent = w; cal.appendChild(c);
+    });
+    const first = new Date(year, calMonth, 1);
+    const offset = (first.getDay() + 6) % 7;
+    for (let i = 0; i < offset; i++) cal.appendChild(document.createElement('div'));
+    const days = new Date(year, calMonth + 1, 0).getDate();
+    const selDate = dateOf(year, sel);
+    for (let dd = 1; dd <= days; dd++) {
+      const date = new Date(year, calMonth, dd);
+      const c = document.createElement('div');
+      c.className = 'd';
+      if (+date === +today) c.classList.add('today');
+      if (+date === +selDate) c.classList.add('sel');
+      if (notes[keyOf(date)]?.length) c.classList.add('has');
+      if (extFor(keyOf(date)).length) c.classList.add('ext');
+      c.textContent = dd;
+      c.onclick = () => select(doyOf(date));
+      cal.appendChild(c);
+    }
+  }
+
+  function renderNotes() {
+    const k = keyOf(dateOf(year, sel));
+    const ul = $('notes');
+    ul.innerHTML = '';
+    const list = notes[k] || [];
+    const ext = extFor(k);
+    for (const ev of ext) {
+      const li = document.createElement('li');
+      li.className = 'ext';
+      li.style.setProperty('--c', ev.color);
+      const time = document.createElement('span');
+      time.className = 'time';
+      time.textContent = ev.allDay ? 'all day'
+        : keyOf(ev.start) !== k ? 'cont.'
+        : ev.start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const body = document.createElement('span');
+      body.textContent = ev.title;
+      const src = document.createElement('small');
+      src.className = 'src';
+      src.textContent = ev.src;
+      body.appendChild(src);
+      li.append(time, body);
+      ul.appendChild(li);
+    }
+    if (!list.length && !ext.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'Nothing planned on this point of the orbit.';
+      ul.appendChild(li);
+    }
+    list.forEach((txt, i) => {
+      const li = document.createElement('li');
+      const span = document.createElement('span'); span.textContent = txt;
+      const del = document.createElement('button'); del.textContent = '✕'; del.title = 'Remove';
+      del.onclick = () => {
+        list.splice(i, 1);
+        if (!list.length) delete notes[k];
+        saveNotes(); renderNotes(); renderCal(); buildEventDots();
+      };
+      li.append(span, del);
+      ul.appendChild(li);
+    });
+  }
+
+  // ---------- navigation ----------
+  function select(i, { snap = false } = {}) {
+    const N = yearLen(year);
+    if (i < 0 || i >= N) { // roll into neighbouring year, keep the animation continuous
+      const d = dateOf(year, i);
+      const oldN = N;
+      year = d.getFullYear();
+      buildYear();
+      const ni = doyOf(d);
+      shown = i >= oldN ? shown - oldN : shown + yearLen(year);
+      sel = ni;
+    } else sel = i;
+    if (snap) shown = sel;
+    updatePanel();
+  }
+  const step = n => select(sel + n);
+  function stepMonth(n) {
+    const d = dateOf(year, sel);
+    const target = new Date(d.getFullYear(), d.getMonth() + n, 1);
+    const day = Math.min(d.getDate(), new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate());
+    gotoDate(new Date(target.getFullYear(), target.getMonth(), day));
+  }
+  function gotoDate(d, snapAcrossYears = true) {
+    if (d.getFullYear() !== year) {
+      year = d.getFullYear(); buildYear();
+      sel = doyOf(d); if (snapAcrossYears) shown = sel;
+      updatePanel();
+    } else select(doyOf(d));
+  }
+  function setYear(y) {
+    const d = dateOf(year, sel);
+    const nd = new Date(y, d.getMonth(), Math.min(d.getDate(), new Date(y, d.getMonth() + 1, 0).getDate()));
+    gotoDate(nd);
+  }
+
+  function togglePlay() {
+    if (playing) { clearInterval(playing); playing = null; $('playBtn').textContent = '▶ Orbit'; return; }
+    $('playBtn').textContent = '❚❚ Pause';
+    playing = setInterval(() => step(1), 70);
+  }
+
+  $('prevDay').onclick = () => step(-1);
+  $('nextDay').onclick = () => step(1);
+  $('prevMonth').onclick = () => stepMonth(-1);
+  $('nextMonth').onclick = () => stepMonth(1);
+  $('todayBtn').onclick = () => gotoDate(today);
+  $('sunGroup').addEventListener('click', e => { e.stopPropagation(); gotoDate(today); });
+  $('prevYear').onclick = () => setYear(year - 1);
+  $('nextYear').onclick = () => setYear(year + 1);
+  $('playBtn').onclick = togglePlay;
+  $('calPrev').onclick = () => stepMonth(-1);
+  $('calNext').onclick = () => stepMonth(1);
+
+  $('noteForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const v = $('noteInput').value.trim();
+    if (!v) return;
+    const k = keyOf(dateOf(year, sel));
+    (notes[k] ||= []).push(v);
+    $('noteInput').value = '';
+    saveNotes(); renderNotes(); renderCal(); buildEventDots();
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowRight') { step(1); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') { step(-1); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { stepMonth(1); e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { stepMonth(-1); e.preventDefault(); }
+    else if (e.key === 't' || e.key === 'T') gotoDate(today);
+    else if (e.key === ' ') { togglePlay(); e.preventDefault(); }
+  });
+
+  // ---------- pointer interaction on the orbit ----------
+  function toSvg(evt) {
+    const pt = svg.createSVGPoint();
+    pt.x = evt.clientX; pt.y = evt.clientY;
+    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  }
+  function dayAt(evt) {
+    const { x, y } = toSvg(evt);
+    const dist = Math.hypot(x, y);
+    if (dist < 90 || dist > R + 110) return null;
+    const N = yearLen(year);
+    let f = ((-Math.PI / 2 - Math.atan2(y, x)) / (2 * Math.PI)) % 1;
+    if (f < 0) f += 1;
+    return Math.min(N - 1, Math.floor(f * N));
+  }
+  let dragging = false;
+  svg.addEventListener('pointerdown', e => {
+    const i = dayAt(e);
+    if (i === null) return;
+    dragging = true;
+    svg.setPointerCapture(e.pointerId);
+    select(i);
+  });
+  svg.addEventListener('pointermove', e => {
+    const i = dayAt(e);
+    const ghost = $('ghost');
+    if (i === null || dragging) { ghost.style.display = 'none'; }
+    else {
+      const N = yearLen(year);
+      const [gx, gy] = polar(R, angleFor(i, N));
+      ghost.setAttribute('transform', `translate(${gx},${gy})`);
+      const d = dateOf(year, i);
+      $('ghostText').textContent = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+      ghost.style.display = '';
+    }
+    if (dragging && i !== null && i !== sel) { sel = i; shown = i; updatePanel(); }
+  });
+  const endDrag = () => { dragging = false; };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+  svg.addEventListener('pointerleave', () => { $('ghost').style.display = 'none'; });
+
+  // ---------- external calendars: shared helpers ----------
+  const store = {
+    get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+    del: k => { try { localStorage.removeItem(k); } catch {} },
+  };
+  const ymd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+
+  // Put an event on every day it touches (within year y). End is exclusive.
+  function addSpan(map, start, end, ev, y) {
+    let d = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    let n = 0;
+    do {
+      if (d.getFullYear() === y) (map[keyOf(d)] ||= []).push(ev);
+      d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+    } while (d < end && ++n < 62);
+  }
+
+  function extFor(k) {
+    const g = G.byYear[year]?.[k] || [];
+    const i = expandIcs(year)[k] || [];
+    return [...g, ...i].sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start));
+  }
+
+  function refreshExt() { buildEventDots(); renderCal(); renderNotes(); }
+
+  // ---------- Google Calendar (OAuth in the browser, read-only) ----------
+  const G = {
+    token: null, exp: 0, client: null, clientId: null,
+    cals: [], byYear: {}, loading: new Set(),
+    vis: store.get('sundial-gcal-visible', {}),
+  };
+  const GSCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
+  const isFile = location.protocol === 'file:';
+
+  function gStatus(msg, cls = '') { const p = $('gStatus'); p.textContent = msg; p.className = 'status ' + cls; }
+  function gButtons() {
+    const on = !!G.token;
+    $('gConnect').textContent = on ? 'Connected ✓' : (store.get('sundial-gcal-was', false) ? 'Reconnect Google Calendar' : 'Connect Google Calendar');
+    $('gConnect').disabled = on;
+    $('gRefresh').hidden = !on;
+    $('gDisconnect').hidden = !on && !store.get('sundial-gcal-was', false);
+  }
+
+  function loadGis() {
+    if (window.google?.accounts?.oauth2) return Promise.resolve();
+    return G.gis ||= new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.onload = () => window.google?.accounts?.oauth2 ? res() : rej(new Error('no gis'));
+      s.onerror = () => { G.gis = null; rej(new Error('blocked')); };
+      document.head.appendChild(s);
+      setTimeout(() => rej(new Error('timeout')), 12000);
+    });
+  }
+
+  async function gConnect() {
+    if (isFile) {
+      gStatus('Google sign-in needs the page served over http(s), not opened as a file. Run "node serve.js" in the project folder and open http://localhost:8080.', 'err');
+      return;
+    }
+    const id = $('gClientId').value.trim();
+    if (!id) {
+      gStatus('Add your OAuth client ID first (one-time setup below).', 'err');
+      $('gSetup').open = true; $('gClientId').focus();
+      return;
+    }
+    store.set('sundial-gcal-client', id);
+    try { await loadGis(); }
+    catch {
+      gStatus("Couldn't load Google sign-in here (blocked by this page's sandbox or the network). Open the local copy, or use Import .ics file.", 'err');
+      return;
+    }
+    if (!G.client || G.clientId !== id) {
+      G.clientId = id;
+      G.client = google.accounts.oauth2.initTokenClient({
+        client_id: id,
+        scope: GSCOPE,
+        callback: onToken,
+        error_callback: e => gStatus(`Sign-in was not completed (${e.type || 'error'}).`, 'err'),
+      });
+    }
+    gStatus('Waiting for Google sign-in…');
+    G.client.requestAccessToken({ prompt: store.get('sundial-gcal-was', false) ? '' : 'consent' });
+  }
+
+  async function onToken(r) {
+    if (r.error) { gStatus(`Google refused access: ${r.error_description || r.error}`, 'err'); return; }
+    if (!google.accounts.oauth2.hasGrantedAllScopes(r, GSCOPE)) { gStatus('Calendar access was not granted.', 'err'); return; }
+    G.token = r.access_token;
+    G.exp = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;
+    store.set('sundial-gcal-was', true);
+    G.byYear = {};
+    gButtons();
+    try {
+      await gLoadCalendars();
+      await gLoadYear(year);
+    } catch (e) { gFail(e); }
+  }
+
+  function gFail(e) {
+    if (e.expired) {
+      G.token = null; gButtons();
+      gStatus('Your Google session expired. Press Reconnect to continue.', 'err');
+    } else gStatus(`Couldn't read Google Calendar: ${e.message}`, 'err');
+  }
+
+  async function gApi(path, params = {}) {
+    if (!G.token || Date.now() > G.exp) throw Object.assign(new Error('expired'), { expired: true });
+    const u = new URL('https://www.googleapis.com/calendar/v3/' + path);
+    for (const k in params) if (params[k] != null) u.searchParams.set(k, params[k]);
+    const r = await fetch(u, { headers: { Authorization: 'Bearer ' + G.token } });
+    if (r.status === 401) throw Object.assign(new Error('expired'), { expired: true });
+    if (!r.ok) {
+      let msg = `HTTP ${r.status}`;
+      try { msg = (await r.json()).error?.message || msg; } catch {}
+      throw new Error(msg);
+    }
+    return r.json();
+  }
+
+  async function gLoadCalendars() {
+    const items = [];
+    let pageToken;
+    do {
+      const j = await gApi('users/me/calendarList', { pageToken });
+      items.push(...(j.items || []));
+      pageToken = j.nextPageToken;
+    } while (pageToken);
+    G.cals = items.map(c => ({
+      id: c.id,
+      name: c.summaryOverride || c.summary || c.id,
+      color: /^#[0-9a-f]{6}$/i.test(c.backgroundColor || '') ? c.backgroundColor : '#5ec8ff',
+      primary: !!c.primary,
+      def: c.primary || c.selected !== false,
+    })).sort((a, b) => b.primary - a.primary || a.name.localeCompare(b.name));
+    renderCals();
+  }
+
+  const calVisible = c => G.vis[c.id] ?? c.def;
+
+  function renderCals() {
+    const ul = $('gCals');
+    ul.innerHTML = '';
+    for (const c of G.cals) {
+      const li = document.createElement('li');
+      const lab = document.createElement('label');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = calVisible(c);
+      cb.onchange = () => {
+        G.vis[c.id] = cb.checked; store.set('sundial-gcal-visible', G.vis);
+        G.byYear = {}; gLoadYear(year);
+      };
+      const sw = document.createElement('span'); sw.className = 'swatch'; sw.style.background = c.color;
+      const nm = document.createElement('span'); nm.textContent = c.name;
+      lab.append(cb, sw, nm); li.appendChild(lab); ul.appendChild(li);
+    }
+  }
+
+  async function gLoadYear(y) {
+    if (!G.token || G.loading.has(y)) return;
+    G.loading.add(y);
+    gStatus(`Loading ${y} from Google Calendar…`);
+    const map = {};
+    let count = 0;
+    const cals = G.cals.filter(calVisible);
+    try {
+      for (const c of cals) {
+        let pageToken;
+        do {
+          const j = await gApi(`calendars/${encodeURIComponent(c.id)}/events`, {
+            timeMin: new Date(y, 0, 1).toISOString(),
+            timeMax: new Date(y + 1, 0, 1).toISOString(),
+            singleEvents: 'true', orderBy: 'startTime', maxResults: '2500', pageToken,
+          });
+          for (const e of j.items || []) {
+            if (e.status === 'cancelled' || !e.start) continue;
+            const allDay = !!e.start.date;
+            const s = allDay ? ymd(e.start.date) : new Date(e.start.dateTime);
+            const en = allDay ? ymd(e.end.date) : new Date(e.end.dateTime);
+            addSpan(map, s, en, { title: e.summary || '(no title)', start: s, allDay, color: c.color, src: c.name }, y);
+            count++;
+          }
+          pageToken = j.nextPageToken;
+        } while (pageToken);
+      }
+      G.byYear[y] = map;
+      gStatus(`Connected · ${count} event${count === 1 ? '' : 's'} in ${y} from ${cals.length} calendar${cals.length === 1 ? '' : 's'}`, 'ok');
+    } catch (e) { gFail(e); }
+    finally { G.loading.delete(y); }
+    if (y === year) refreshExt();
+  }
+
+  function gDisconnect() {
+    if (G.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(G.token, () => {});
+    G.token = null; G.byYear = {}; G.cals = [];
+    store.del('sundial-gcal-was');
+    renderCals(); gButtons(); gStatus('Disconnected.'); refreshExt();
+  }
+
+  $('gConnect').onclick = gConnect;
+  $('gRefresh').onclick = () => { G.byYear = {}; gLoadCalendars().then(() => gLoadYear(year)).catch(gFail); };
+  $('gDisconnect').onclick = gDisconnect;
+  $('gClientId').value = store.get('sundial-gcal-client', '');
+  $('gOrigin').textContent = isFile ? 'http://localhost:8080' : location.origin;
+  if (!isFile && $('gClientId').value) loadGis().catch(() => {}); // preload so the sign-in popup opens straight from the click
+  gButtons();
+
+  // ---------- .ics import (works anywhere, including offline) ----------
+  let icsRaw = store.get('sundial-ics', []);
+  let icsCache = {};
+
+  const unesc = s => s.replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1');
+  function icsDate(v, params) {
+    const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/.exec(v.trim());
+    if (!m) return { t: NaN, allDay: false };
+    const [, Y, Mo, D, h, mi, s, z] = m;
+    if (h === undefined || params.includes('VALUE=DATE')) return { t: new Date(+Y, Mo - 1, +D).getTime(), allDay: true };
+    // UTC times are exact; TZID/floating times are read as local time (good enough for a calendar view)
+    const t = z ? Date.UTC(+Y, Mo - 1, +D, +h, +mi, +(s || 0)) : new Date(+Y, Mo - 1, +D, +h, +mi, +(s || 0)).getTime();
+    return { t, allDay: false };
+  }
+  function icsDuration(v) {
+    const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(v.trim());
+    if (!m) return 0;
+    return ((+m[2] || 0) * 7 * 864e5) + ((+m[3] || 0) * 864e5) + ((+m[4] || 0) * 36e5) + ((+m[5] || 0) * 6e4) + ((+m[6] || 0) * 1e3);
+  }
+
+  function parseIcs(text, fallbackName) {
+    const lines = text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
+    const evs = [];
+    let cur = null, calName = fallbackName;
+    for (const line of lines) {
+      if (line === 'BEGIN:VEVENT') { cur = { ex: [] }; continue; }
+      if (line === 'END:VEVENT') { if (cur && !isNaN(cur.s)) evs.push(cur); cur = null; continue; }
+      const i = line.indexOf(':');
+      if (i < 0) continue;
+      const [name, ...params] = line.slice(0, i).toUpperCase().split(';');
+      const val = line.slice(i + 1);
+      if (!cur) { if (name === 'X-WR-CALNAME' && val.trim()) calName = unesc(val.trim()); continue; }
+      if (name === 'SUMMARY') cur.title = unesc(val);
+      else if (name === 'UID') cur.uid = val;
+      else if (name === 'DTSTART') { const d = icsDate(val, params); cur.s = d.t; cur.allDay = d.allDay; }
+      else if (name === 'DTEND') cur.e = icsDate(val, params).t;
+      else if (name === 'DURATION') cur.dur = icsDuration(val);
+      else if (name === 'RRULE') cur.rrule = val;
+      else if (name === 'EXDATE') val.split(',').forEach(v => cur.ex.push(icsDate(v, params).t));
+      else if (name === 'RECURRENCE-ID') cur.rid = icsDate(val, params).t;
+      else if (name === 'STATUS' && val.trim() === 'CANCELLED') cur.cancelled = true;
+    }
+    // A moved or cancelled single instance of a repeating event replaces that occurrence of its master
+    const masters = new Map(evs.filter(e => e.rrule && e.uid).map(e => [e.uid, e]));
+    for (const e of evs) if (e.rid != null && masters.has(e.uid)) masters.get(e.uid).ex.push(e.rid);
+    return evs.filter(e => !e.cancelled).map(e => {
+      const end = e.e ?? (e.dur != null ? e.s + e.dur : e.allDay ? e.s + 864e5 : e.s);
+      return { title: (e.title || '(no title)').slice(0, 200), s: e.s, len: Math.max(0, end - e.s), allDay: !!e.allDay, rrule: e.rrule || null, ex: e.ex, src: calName };
+    });
+  }
+
+  const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  // Occurrence start times of one event that overlap [from, to). Handles the common RRULE shapes.
+  function occurrences(ev, from, to) {
+    const span = Math.max(ev.len, 1);
+    if (ev.s >= to) return [];
+    if (!ev.rrule) return ev.s + span > from ? [ev.s] : [];
+    const r = Object.fromEntries(ev.rrule.toUpperCase().split(';').map(p => p.split('=')));
+    const iv = Math.max(1, +r.INTERVAL || 1);
+    const count = r.COUNT ? +r.COUNT : Infinity;
+    const until = r.UNTIL ? icsDate(r.UNTIL, []).t + (r.UNTIL.length === 8 ? 864e5 - 1 : 0) : Infinity;
+    const b = new Date(ev.s);
+    const at = (y, m, d) => new Date(y, m, d, b.getHours(), b.getMinutes(), b.getSeconds()).getTime();
+    const ex = new Set(ev.ex);
+    const out = [];
+    let n = 0;
+    const take = t => {                       // false = stop expanding
+      if (t < ev.s) return true;
+      if (t > until || n >= count || t >= to) return false;
+      n++;
+      if (!ex.has(t) && t + span > from) out.push(t);
+      return true;
+    };
+    const byday = (r.BYDAY || '').split(',').filter(Boolean).map(x => {
+      const m = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(x);
+      return m ? { nth: m[1] ? +m[1] : 0, wd: DAYS.indexOf(m[2]) } : null;
+    }).filter(Boolean);
+    const LIMIT = 20000;
+    if (r.FREQ === 'DAILY') {
+      for (let i = 0; i < LIMIT; i += iv) if (!take(at(b.getFullYear(), b.getMonth(), b.getDate() + i))) break;
+    } else if (r.FREQ === 'WEEKLY') {
+      const days = (byday.length ? byday.map(x => x.wd) : [b.getDay()]).map(wd => (wd + 6) % 7).sort((x, y) => x - y);
+      const mon = b.getDate() - (b.getDay() + 6) % 7;
+      outer: for (let w = 0; w < LIMIT; w += iv)
+        for (const off of days) if (!take(at(b.getFullYear(), b.getMonth(), mon + w * 7 + off))) break outer;
+    } else if (r.FREQ === 'MONTHLY') {
+      for (let i = 0; i < LIMIT; i += iv) {
+        const y = b.getFullYear(), m = b.getMonth() + i;
+        let cands;
+        if (byday.length) {
+          cands = [];
+          const dim = new Date(y, m + 1, 0).getDate();
+          for (const { nth, wd } of byday) {
+            const all = [];
+            for (let d = 1; d <= dim; d++) if (new Date(y, m, d).getDay() === wd) all.push(d);
+            const pick = nth > 0 ? [all[nth - 1]] : nth < 0 ? [all[all.length + nth]] : all;
+            pick.forEach(d => d && cands.push(at(y, m, d)));
+          }
+          cands.sort((p, q) => p - q);
+        } else {
+          const md = r.BYMONTHDAY ? +r.BYMONTHDAY : b.getDate();
+          const dim = new Date(y, m + 1, 0).getDate();
+          const d = md < 0 ? dim + md + 1 : md;
+          cands = d >= 1 && d <= dim ? [at(y, m, d)] : [];
+        }
+        if (!cands.every(take)) break;
+      }
+    } else if (r.FREQ === 'YEARLY') {
+      for (let i = 0; i < LIMIT; i += iv) {
+        const t = at(b.getFullYear() + i, b.getMonth(), b.getDate());
+        if (new Date(t).getDate() !== b.getDate()) continue; // e.g. Feb 29 in a non-leap year
+        if (!take(t)) break;
+      }
+    } else take(ev.s);
+    return out;
+  }
+
+  function expandIcs(y) {
+    if (icsCache[y]) return icsCache[y];
+    const map = {};
+    const from = new Date(y, 0, 1).getTime(), to = new Date(y + 1, 0, 1).getTime();
+    for (const ev of icsRaw)
+      for (const t of occurrences(ev, from, to)) {
+        const s = new Date(t);
+        addSpan(map, s, new Date(t + ev.len), { title: ev.title, start: s, allDay: ev.allDay, color: '#5ec8ff', src: ev.src }, y);
+      }
+    return (icsCache[y] = map);
+  }
+
+  function icsUi(msg, cls = '') {
+    const p = $('icsStatus');
+    p.textContent = msg ?? (icsRaw.length ? `${icsRaw.length} imported event${icsRaw.length === 1 ? '' : 's'} (shown in light blue).` : '');
+    p.className = 'status ' + cls;
+    $('icsClear').hidden = !icsRaw.length;
+  }
+
+  $('icsBtn').onclick = () => $('icsFile').click();
+  $('icsFile').onchange = async e => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    let added = 0;
+    const seen = new Set(icsRaw.map(x => `${x.src}|${x.title}|${x.s}`));
+    for (const f of files) {
+      try {
+        const evs = parseIcs(await f.text(), f.name.replace(/\.ics$/i, ''));
+        for (const ev of evs) {
+          const id = `${ev.src}|${ev.title}|${ev.s}`;
+          if (seen.has(id)) continue;
+          seen.add(id); icsRaw.push(ev); added++;
+        }
+      } catch { icsUi(`Couldn't read ${f.name}.`, 'err'); return; }
+    }
+    icsCache = {};
+    const saved = store.set('sundial-ics', icsRaw);
+    icsUi(`Imported ${added} new event${added === 1 ? '' : 's'}` + (saved ? '.' : ' (too large to remember after reload).'), saved ? 'ok' : 'err');
+    refreshExt();
+  };
+  $('icsClear').onclick = () => {
+    icsRaw = []; icsCache = {}; store.del('sundial-ics');
+    icsUi('Imported events removed.'); refreshExt();
+  };
+  icsUi();
+
+  // ---------- animation loop ----------
+  function frame() {
+    const diff = sel - shown;
+    if (Math.abs(diff) > 0.002) shown += diff * 0.16; else shown = sel;
+    drawSystem();
+    requestAnimationFrame(frame);
+  }
+
+  buildYear();
+  updatePanel();
+  drawSystem();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
