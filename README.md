@@ -8,15 +8,20 @@ Open `index.html` in a browser (it needs an internet connection the first time, 
 
 ## Connecting Google Calendar
 
-There are two ways to bring in your events.
+**For visitors:** press **Sign in with Google**, pick your account and allow read-only access. Your events appear on the orbit as coloured dots, and you can turn individual calendars on or off. Nothing else to set up.
 
-**Live sync (read-only).** This needs the page served over http(s), so run `node serve.js`, and you need a Google OAuth client ID:
+Sun-Dial can only read your events, never change them. The sign-in lasts about an hour inside that browser tab; after that, press **Sign in again with Google** (it remembers which account you used).
 
-1. In the [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Google Calendar API**.
-2. Set up the OAuth consent screen (External) and add your Google account as a test user.
-3. Create an OAuth client ID of type **Web application**. Add the origin you open the page from (for example `http://localhost:8080`) as an authorised JavaScript origin. The page shows the exact origin in its setup box.
-4. In Sun-Dial, open "One-time setup for live sync", paste the client ID and press **Connect Google Calendar**.
+**Without signing in:** in Google Calendar go to Settings › Import & export › Export, unzip the download and press **Import .ics file**. Imported events are saved in this browser. Repeating events are supported for daily, weekly, monthly and yearly rules. Times with a named time zone are read as your local time.
 
-The sign-in token lives only in the browser tab and expires after about an hour; press Reconnect to continue. Only the client ID and your calendar on/off choices are saved, in localStorage.
+### Switching on Google sign-in (site owner, once)
 
-**.ics import (no setup).** In Google Calendar go to Settings › Import & export › Export, unzip the download and press **Import .ics file**. Imported events are saved in this browser. Repeating events are supported for daily, weekly, monthly and yearly rules. Times with a named time zone are read as your local time.
+Google only lets registered apps ask for calendar access, so whoever hosts Sun-Dial registers it once. After that, visitors never see any of this.
+
+1. Host the page at a fixed https address, for example GitHub Pages (`https://<user>.github.io/Sun-Dial/`). For local testing, run `node serve.js` and use `http://localhost:8080`.
+2. In the [Google Cloud Console](https://console.cloud.google.com/), create a project and enable the **Google Calendar API**.
+3. Set up the OAuth consent screen (External) with the scope `https://www.googleapis.com/auth/calendar.readonly`.
+4. Create an OAuth client ID of type **Web application** and add your site's origin (such as `https://<user>.github.io`) as an authorised JavaScript origin.
+5. Put the client ID into `GOOGLE_CLIENT_ID` near the top of the script in `index.html` and publish. A browser client ID is public by design; there is no secret to protect.
+
+While the app's consent screen is in **Testing** mode, only the Google accounts you list as test users (up to 100) can sign in. To let anyone sign in, press **Publish app** on the consent screen. Calendar read access is a "sensitive" scope, so until Google verifies the app (a free review of your privacy policy and how the app uses the data), people see an "unverified app" warning they have to click through, and at most 100 people in total can sign in.

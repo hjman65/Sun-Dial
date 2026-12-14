@@ -126,6 +126,14 @@
     width: 100%; background: rgba(0,0,0,0.3); border: 1px solid var(--line); border-radius: 8px;
     color: var(--text); padding: 8px 10px; font: inherit; font-size: 13px; margin: 4px 0 6px;
   }
+  .gcal .gbtn {
+    display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 14px 0 12px;
+    background: #fff; color: #1f1f1f; border: 1px solid #dadce0; border-radius: 999px; font-weight: 500;
+  }
+  .gcal .gbtn:hover { background: #f1f3f4; border-color: #d2d4d7; }
+  .gcal .gbtn:disabled { opacity: 1; cursor: default; background: #e6f4ea; border-color: #b7e1c1; }
+  .gcal .fine { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  .gcal details p { margin: 6px 0; }
   .gcal-cals { list-style: none; padding: 0; margin: 8px 0 0; font-size: 12.5px; }
   .gcal-cals:empty { display: none; }
   .gcal-cals label { display: flex; gap: 8px; align-items: center; padding: 2px 0; cursor: pointer; }
@@ -275,10 +283,11 @@
     <h2>Google Calendar</h2>
     <div class="gcal">
       <div class="row">
-        <button class="primary" id="gConnect">Connect Google Calendar</button>
+        <button class="gbtn" id="gConnect"><svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg><span id="gConnectText">Sign in with Google</span></button>
         <button id="gRefresh" hidden>Refresh</button>
         <button id="gDisconnect" hidden>Disconnect</button>
       </div>
+      <p class="fine">Read-only: Sun-Dial can see your events but never change them, and your sign-in stays in this browser tab.</p>
       <p class="status" id="gStatus"></p>
       <ul class="gcal-cals" id="gCals"></ul>
       <div class="row" style="margin-top:10px">
@@ -288,15 +297,15 @@
       </div>
       <p class="status" id="icsStatus"></p>
       <details id="gSetup">
-        <summary>One-time setup for live sync</summary>
+        <summary>Site owner: enable Google sign-in</summary>
+        <p>Google sign-in isn't switched on for this copy of Sun-Dial yet. The site owner does this once; after that, visitors only see the sign-in button.</p>
         <ol>
           <li>In the <a href="https://console.cloud.google.com/" style="color:#9fd4ff">Google Cloud Console</a>, create a project and enable the <b>Google Calendar API</b>.</li>
-          <li>Set up the OAuth consent screen (External) and add your Google account as a test user.</li>
+          <li>Set up the OAuth consent screen (External) with the scope <code>calendar.readonly</code>.</li>
           <li>Create an OAuth client ID of type <b>Web application</b> with <code id="gOrigin"></code> as an authorised JavaScript origin.</li>
-          <li>Paste the client ID here, then press Connect:</li>
+          <li>Put the client ID into <code>GOOGLE_CLIENT_ID</code> near the top of the script in index.html. To try it out before that, paste it here:</li>
         </ol>
         <input type="text" id="gClientId" placeholder="1234-abc.apps.googleusercontent.com" autocomplete="off" spellcheck="false">
-        <div>Access is read-only, and the sign-in token stays in this tab. No setup? In Google Calendar go to Settings › Import &amp; export › Export, unzip the download and use <b>Import .ics file</b>.</div>
       </details>
     </div>
 
@@ -1151,13 +1160,18 @@
     cals: [], byYear: {}, loading: new Set(),
     vis: store.get('sundial-gcal-visible', {}),
   };
+  // The site owner's OAuth client ID (Google Cloud Console, type "Web application").
+  // A browser client ID is public by design, so it is fine to commit. Once it is set,
+  // visitors only see "Sign in with Google"; leave it empty to show the owner setup box instead.
+  const GOOGLE_CLIENT_ID = '436757038590-3q3v8csafdc0o8hdq5c6362sra5kubsi.apps.googleusercontent.com';
   const GSCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
+  const clientId = () => GOOGLE_CLIENT_ID || $('gClientId').value.trim();
   const isFile = location.protocol === 'file:';
 
   function gStatus(msg, cls = '') { const p = $('gStatus'); p.textContent = msg; p.className = 'status ' + cls; }
   function gButtons() {
     const on = !!G.token;
-    $('gConnect').textContent = on ? 'Connected ✓' : (store.get('sundial-gcal-was', false) ? 'Reconnect Google Calendar' : 'Connect Google Calendar');
+    $('gConnectText').textContent = on ? 'Signed in to Google Calendar' : (store.get('sundial-gcal-was', false) ? 'Sign in again with Google' : 'Sign in with Google');
     $('gConnect').disabled = on;
     $('gRefresh').hidden = !on;
     $('gDisconnect').hidden = !on && !store.get('sundial-gcal-was', false);
@@ -1181,13 +1195,13 @@
       gStatus('Google sign-in needs the page served over http(s), not opened as a file. Run "node serve.js" in the project folder and open http://localhost:8080.', 'err');
       return;
     }
-    const id = $('gClientId').value.trim();
+    const id = clientId();
     if (!id) {
-      gStatus('Add your OAuth client ID first (one-time setup below).', 'err');
-      $('gSetup').open = true; $('gClientId').focus();
+      gStatus("Google sign-in hasn't been switched on for this copy of Sun-Dial yet. You can still use Import .ics file.", 'err');
+      $('gSetup').open = true;
       return;
     }
-    store.set('sundial-gcal-client', id);
+    if (!GOOGLE_CLIENT_ID) store.set('sundial-gcal-client', id);
     try { await loadGis(); }
     catch {
       gStatus("Couldn't load Google sign-in here (blocked by this page's sandbox or the network). Open the local copy, or use Import .ics file.", 'err');
@@ -1198,11 +1212,14 @@
       G.client = google.accounts.oauth2.initTokenClient({
         client_id: id,
         scope: GSCOPE,
+        login_hint: store.get('sundial-gcal-hint', undefined),
         callback: onToken,
-        error_callback: e => gStatus(`Sign-in was not completed (${e.type || 'error'}).`, 'err'),
+        error_callback: e => gStatus(e.type === 'popup_closed' ? 'Sign-in window was closed before finishing.'
+          : e.type === 'popup_failed_to_open' ? 'Your browser blocked the Google sign-in window. Allow pop-ups for this page and try again.'
+          : `Sign-in was not completed (${e.type || 'error'}).`, 'err'),
       });
     }
-    gStatus('Waiting for Google sign-in…');
+    gStatus('Waiting for you to sign in with Google…');
     G.client.requestAccessToken({ prompt: store.get('sundial-gcal-was', false) ? '' : 'consent' });
   }
 
@@ -1254,8 +1271,11 @@
       name: c.summaryOverride || c.summary || c.id,
       color: /^#[0-9a-f]{6}$/i.test(c.backgroundColor || '') ? c.backgroundColor : '#5ec8ff',
       primary: !!c.primary,
+      email: c.primary ? c.id : null,
       def: c.primary || c.selected !== false,
     })).sort((a, b) => b.primary - a.primary || a.name.localeCompare(b.name));
+    const me = G.cals.find(c => c.primary);
+    if (me && me.email) store.set('sundial-gcal-hint', me.email);
     renderCals();
   }
 
@@ -1317,6 +1337,7 @@
     if (G.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(G.token, () => {});
     G.token = null; G.byYear = {}; G.cals = [];
     store.del('sundial-gcal-was');
+    store.del('sundial-gcal-hint');
     renderCals(); gButtons(); gStatus('Disconnected.'); refreshExt();
   }
 
@@ -1325,7 +1346,8 @@
   $('gDisconnect').onclick = gDisconnect;
   $('gClientId').value = store.get('sundial-gcal-client', '');
   $('gOrigin').textContent = isFile ? 'http://localhost:8080' : location.origin;
-  if (!isFile && $('gClientId').value) loadGis().catch(() => {}); // preload so the sign-in popup opens straight from the click
+  $('gSetup').hidden = !!GOOGLE_CLIENT_ID; // visitors never see the owner setup once sign-in is switched on
+  if (!isFile && clientId()) loadGis().catch(() => {}); // preload so the sign-in popup opens straight from the click
   gButtons();
 
   // ---------- .ics import (works anywhere, including offline) ----------
